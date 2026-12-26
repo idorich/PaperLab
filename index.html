@@ -700,7 +700,7 @@ function updateOptions() {
   ui.terms.hidden = !step.terms;
   const notes = [];
   if (step.coupling) notes.push("The colored traces show hypothetical reference reactions. Their endpoint changes add up to the net ΔG. The animation depicts direct phosphoryl transfer.");
-  if (finite(step.delta)) notes.push("The energy chart uses one scale per plot. Starting heights are display offsets. The moving dots interpolate between endpoints.");
+  if (finite(step.delta)) notes.push("The energy chart uses one scale per plot. Starting heights are display offsets. The moving dots interpolate between endpoints. A bent guide connects the scene to the chart when their vertical layouts differ.");
   if (!step.coupling && step.frames && finite(step.delta)) notes.push("The scene follows the net endpoint change as a unit.");
   if (ui.ranges.checked && finite(step.delta) && (step.frames || hasGraph)) {
     notes.push("The faint ranges span the start and end levels. Hollow marks show the start, and filled marks show the end. The gray marker shows the net change.");
@@ -752,48 +752,115 @@ function energyMagnitude(step) {
   return Math.max(1, Math.abs(step.delta ?? 0), ...(step.terms ?? []).map(([, value]) => Math.abs(value)));
 }
 
-const moleculeBounds = new WeakMap();
+const reactionFootprints = new WeakMap();
+const fittedPanels = new WeakMap();
 const netTrack = step => Boolean(step.frames && !step.coupling && finite(step.delta));
+
+function reactionFootprint(step) {
+  const previous = reactionFootprints.get(step.frames);
+  if (previous) return previous;
+  const unitPanel = { left: 0, width: 0, baseline: 0, atomScale: 1, centerX: 0, energyScale: 0, proteinShift: 0 };
+  const samples = [];
+  let left = Infinity, right = -Infinity;
+  for (const [index, frame] of step.frames.entries()) {
+    const next = step.frames[index + 1];
+    // Use the same paths as playback, including extrema between keyframes.
+    const count = next ? 16 : 1;
+    for (let i = 0; i < count; i += 1) {
+      const progress = next ? lerp(frame.t, next.t, i / count) : frame.t;
+      const scene = sampleReactionScene(step, unitPanel, progress);
+      let top = Infinity, bottom = -Infinity;
+      const include = (x, y, rx, ry = rx) => {
+        left = Math.min(left, x - rx);
+        right = Math.max(right, x + rx);
+        top = Math.min(top, y - ry);
+        bottom = Math.max(bottom, y + ry);
+      };
+      for (const [id, atom] of scene.positions) {
+        const radius = (atoms[atom.element] ?? atoms.C)[1] + 2;
+        include(atom.x, atom.y, radius);
+        if (step.contextFragments?.includes(id)) include(atom.x + 11, atom.y - 12, 20);
+        if (id === step.protein?.anchor) include(atom.x + 14, atom.y - 9, 12, 7);
+      }
+      for (const glyph of sceneGlyphs(scene, "shapes") ?? stableFragments(step)) {
+        const ring = ringCollapse(glyph, scene);
+        if (ring) {
+          for (const { x, y } of ringFace(ring, scene).points) include(x, y, 2);
+        }
+        const shape = Array.isArray(glyph.shape) ? glyph.shape[scene.frameIndex] : glyph.shape;
+        if (shape === "backbone") continue;
+        const centers = glyph.center.map(id => scene.positions.get(id));
+        const x = centers.reduce((sum, point) => sum + point.x, 0) / centers.length;
+        const y = centers.reduce((sum, point) => sum + point.y, 0) / centers.length;
+        const width = shape === "pill" || shape === "fused" ? 1.25 * glyph.size : glyph.size;
+        include(x, y, width + 2, glyph.size + 2);
+      }
+      for (const [, y] of scene.labels) {
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+      samples.push({ progress, top, bottom });
+    }
+  }
+  const footprint = { left, right, samples };
+  reactionFootprints.set(step.frames, footprint);
+  return footprint;
+}
+
+function fitUncoupledScene(step, panel) {
+  const { width, height, top, energyScale } = panel;
+  const key = [width, height, top, energyScale].join(":");
+  const cached = fittedPanels.get(step);
+  if (cached?.key === key) return { ...cached.value };
+
+  const { left, right, samples } = reactionFootprint(step);
+  const sidePadding = Math.min(42, width * .055);
+  const topPadding = Math.max(19, height * .025);
+  const bottomPadding = Math.max(30, height * .04);
+  const maxScale = (width - sidePadding * 2) / Math.max(1, right - left);
+  const shifts = samples.map(({ progress }) => moleculeOffset(step, "", progress, energyScale));
+
+  function baselineRange(scale) {
+    let highest = Infinity, lowest = -Infinity;
+    for (const [i, sample] of samples.entries()) {
+      highest = Math.min(highest, sample.top * scale + shifts[i]);
+      lowest = Math.max(lowest, sample.bottom * scale + shifts[i]);
+    }
+    return { min: top + topPadding - highest, max: top + height - bottomPadding - lowest };
+  }
+
+  let lower = 0, upper = maxScale;
+  const widest = baselineRange(upper);
+  if (widest.min <= widest.max) {
+    lower = upper;
+  } else {
+    for (let i = 0; i < 18; i += 1) {
+      const trial = (lower + upper) / 2;
+      const range = baselineRange(trial);
+      if (range.min <= range.max) lower = trial;
+      else upper = trial;
+    }
+  }
+  const atomScale = Math.max(.1, lower);
+  const { min, max } = baselineRange(atomScale);
+  const baseline = min <= max ? (min + max) / 2 : panel.baseline;
+  const referenceY = netTrack(step) ? (step.energyTrackY ?? 0) * atomScale : 0;
+  const value = { ...panel, baseline, atomScale, referenceY, centerX: (left + right) / 2, proteinShift: 0 };
+  fittedPanels.set(step, { key, value });
+  return { ...value };
+}
 
 function fitMoleculeScale(step, panel) {
   if (!step.frames) return { ...panel, atomScale: 1, centerX: 310, proteinShift: 0 };
+  if (!step.coupling) return fitUncoupledScene(step, panel);
   const { width, height, baseline, top } = panel;
-  let framing = 620;
-  let centerX = 310;
   let verticalFit = height / (step.protein ? 340 : 270);
-  if (step.coupling && step.protein) {
+  if (step.protein) {
     const highestAnchor = Math.min(...step.frames.map(frame => frame.atoms[step.protein.anchor][2]));
     const clearance = Math.min(32, height * .08);
     verticalFit = Math.min(verticalFit, (baseline - top - clearance) / Math.max(1, 14 - highestAnchor));
   }
-  if (!step.coupling) {
-    let bounds = moleculeBounds.get(step);
-    if (!bounds) {
-      bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
-      for (const frame of step.frames) {
-        const points = [
-          ...Object.values(frame.atoms).map(([, x, y]) => [x, y]),
-          ...Object.values(frame.arcs ?? {}).flatMap(point => point.length === 2 ? [point] : [point.slice(0, 2), point.slice(2)]),
-          ...(frame.labels ?? []),
-        ];
-        for (const [x, y] of points) {
-          bounds.left = Math.min(bounds.left, x);
-          bounds.right = Math.max(bounds.right, x);
-          bounds.top = Math.min(bounds.top, y);
-          bounds.bottom = Math.max(bounds.bottom, y);
-        }
-      }
-      moleculeBounds.set(step, bounds);
-    }
-    centerX = (bounds.left + bounds.right) / 2;
-    framing = Math.max(350, (bounds.right - bounds.left) * 1.42);
-    const swing = netTrack(step) ? Math.abs(step.delta * panel.energyScale / 2) : 0;
-    const headroom = baseline - top - (step.protein ? 38 : 22) - swing;
-    const footroom = top + height - baseline - 24 - swing;
-    verticalFit = Math.min(verticalFit, headroom / Math.max(1, 15 - bounds.top),
-      footroom / Math.max(1, bounds.bottom + 15));
-  }
-  const atomScale = Math.max(.1, Math.min(2.45, (width - Math.min(width * .09, 84)) / framing, verticalFit));
+  const atomScale = Math.max(.1, Math.min(2.45, (width - Math.min(width * .09, 84)) / 620, verticalFit));
   const captionHeight = Math.max(11, Math.min(21, 13 * atomScale));
   let energyScale = panel.energyScale;
   const uplifts = [];
@@ -832,8 +899,7 @@ function fitMoleculeScale(step, panel) {
       top + boundaryClearance - (baseline + anchorY * atomScale));
     proteinShift = Math.min(0, Math.max(upperLimit, desiredShift));
   }
-  return { ...panel, atomScale, energyScale, proteinShift, centerX,
-    referenceY: netTrack(step) ? (step.energyTrackY ?? 0) * atomScale : 0 };
+  return { ...panel, atomScale, energyScale, proteinShift, centerX: 310, referenceY: 0 };
 }
 
 function intervalProgress(progress, start, end) {
@@ -911,12 +977,12 @@ function line(x1, y1, x2, y2, color, width = 1) {
   ctx.stroke();
 }
 
-function guide(x1, x2, y, color) {
+function guide(x1, x2, y, color, endY = y) {
   if (x2 <= x1) return;
   ctx.save();
   ctx.globalAlpha = .44;
   ctx.setLineDash([6, 5]);
-  line(x1, y, x2, y, color, 1.15);
+  line(x1, y, x2, endY, color, 1.15);
   ctx.restore();
 }
 
@@ -1895,7 +1961,13 @@ function drawScene(step, panel, plot, stacked) {
     if (netTrack(step)) {
       const right = Math.max(left, ...[...scene.positions.values()].filter(point => !point.protein).map(point => point.x)) + 16 * scene.scale;
       const y = baseline + panel.referenceY + referenceOffset(step, step.delta, scene.progress, panel.energyScale);
-      guide(right, left + width - (stacked ? 14 : 0), y, C.net);
+      const end = left + width - (stacked ? 14 : 0);
+      const chartY = plot.baseline + referenceOffset(step, step.delta, scene.progress, plot.energyScale);
+      if (!stacked && Math.abs(chartY - y) > 1 && end > right) {
+        const bend = end - Math.min(74, (end - right) / 2);
+        guide(right, bend, y, C.net);
+        guide(bend, end, y, C.net, chartY);
+      } else guide(right, end, y, C.net);
     }
     for (const { group, value, color } of termTraces(step)) {
       const offsetY = referenceOffset(step, value, scene.progress, panel.energyScale);
@@ -1924,18 +1996,17 @@ function draw() {
     stacked ? sceneHeight : 0, chartWidth, stacked ? height - sceneHeight : height) : null;
   const scenePanel = panelLayout(step, 0, 0, sceneWidth, sceneHeight);
   const alignLevels = plot?.numerical && both && !stacked;
-  if (alignLevels) {
+  if (alignLevels && step.coupling) {
     scenePanel.baseline = plot.baseline;
     scenePanel.energyScale = Math.min(scenePanel.energyScale, plot.energyScale);
   }
   const scene = fitMoleculeScale(step, scenePanel);
   if (alignLevels) {
-    const room = (plot.yMax - plot.yMin) / 2;
-    scene.referenceY = Math.max(-room * .44, Math.min(room * .44, scene.referenceY));
-    plot.baseline = scene.baseline + scene.referenceY;
-    const available = 2 * Math.max(0, room - Math.abs(scene.referenceY) - 4);
-    scene.energyScale = Math.min(scene.energyScale, available / energyMagnitude(step));
-    plot.energyScale = scene.energyScale;
+    plot.energyScale = Math.min(plot.energyScale, scene.energyScale);
+    const halfTravel = energyMagnitude(step) * plot.energyScale / 2;
+    const firstLevel = plot.yMin + 4 + halfTravel;
+    const lastLevel = plot.yMax - 4 - halfTravel;
+    plot.baseline = Math.max(firstLevel, Math.min(lastLevel, scene.baseline + scene.referenceY));
   }
   sceneEnergyScale = scene.energyScale;
   const pixel = window.devicePixelRatio || 1;
