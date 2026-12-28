@@ -8,6 +8,11 @@ function atomTrack(index, lane) {
   return tracks?.[tracks.length > 1 ? lane : 0];
 }
 
+function handoffLane(move, end) {
+  const reaction = mapData().reactions[move[end]];
+  return reaction.turns === 1 ? 0 : move[end === "from" ? "sourceLane" : "targetLane"] ?? move.lane;
+}
+
 function representativeLane(index) {
   if (mapData()?.reactions[index]?.turns !== 2) return 0;
   const origin = activeAtom();
@@ -23,20 +28,48 @@ function backboneCenter(scene, membership) {
   return centerOf(carbons.map(([, atom]) => atom));
 }
 
+function backboneDelta(step) {
+  const group = step.coupling?.groups.find(item => item.prefixes.some(prefix => "sc1".startsWith(prefix)));
+  return group ? step.terms[group.term][1] : step.delta;
+}
+
+function cascadeEnergyBounds(step, index, route, cumulative, handoffs) {
+  let top = Math.min(-route[index], -route[index + 1], -cumulative[index], -cumulative[index + 1]);
+  let bottom = Math.max(-route[index], -route[index + 1], -cumulative[index], -cumulative[index + 1]);
+  const panel = { left: 0, width: 0, baseline: 0, atomScale: 0, centerX: 0,
+    energyScale: step.coupling ? 1 : 0, proteinShift: 0 };
+  for (const frame of step.frames) {
+    const t = frame.t;
+    const y = -lerp(route[index], route[index + 1], transferProgress(step, t));
+    const scene = sampleReactionScene(step, panel, t);
+    const shift = y - backboneCenter(scene).y;
+    for (const point of scene.positions.values()) {
+      top = Math.min(top, point.y + shift);
+      bottom = Math.max(bottom, point.y + shift);
+    }
+  }
+  for (const move of handoffs) {
+    if (move.from !== index) continue;
+    top = Math.min(top, -route[move.to]);
+    bottom = Math.max(bottom, -route[move.to]);
+  }
+  return { top, bottom };
+}
+
 function placeCascadeScene(step, index, panel, progress, y, branches = []) {
   const scene = sampleReactionScene(step, panel, progress);
   const backbone = backboneCenter(scene);
   const shift = y - backbone.y;
-  const separation = index === 3 ? intervalProgress(progress, step.frames.at(-2).t, 1) : 0;
+  const separation = branches.length ? intervalProgress(progress, step.frames.at(-2).t, 1) : 0;
   const shifts = new Map();
-  if (separation > 0) for (const move of branches) {
-    const offset = (backbone.y - backboneCenter(scene, move.outgoing).y) * separation;
+  if (separation > 0) for (const { move, y: target } of branches) {
+    const offset = (target - shift - backboneCenter(scene, move.outgoing).y) * separation;
     for (const id of move.outgoing) shifts.set(id, offset);
   }
   const positions = new Map([...scene.positions].map(([id, point]) => [id, { ...point, y: point.y + shift + (shifts.get(id) ?? 0) }]));
   const labels = !separation ? scene.labels : scene.labels.map(([x, row, name, group]) => {
-    const branch = branches.find(move => mapData().metabolites[move.metabolite].label === name);
-    const labelShift = branch ? (shifts.get(branch.outgoing[0]) ?? 0) / scene.scale : 0;
+    const branch = branches.find(({ move }) => mapData().metabolites[move.metabolite].label === name);
+    const labelShift = branch ? (shifts.get(branch.move.outgoing[0]) ?? 0) / scene.scale : 0;
     return [x, row + labelShift, name, group];
   });
   return { ...scene, positions, labels, panel: { ...panel, baseline: panel.baseline + shift } };
@@ -47,7 +80,9 @@ function envelopeForOverview(step, index) {
   const cached = overviewEnvelopes.get(key);
   if (cached) return cached;
   const panel = { left: 0, width: 0, baseline: 0, atomScale: 1, centerX: 0, energyScale: 0, proteinShift: 0 };
-  const branches = index === 3 ? mapData().handoffs.filter(move => move.from === index) : [];
+  const moves = mapData().handoffs.filter(move => move.from === index);
+  const branches = mapData().reactions[index].turns === 1 && moves.length > 1
+    ? moves.map(move => ({ move, y: 0 })) : [];
   let top = -60, bottom = 70;
   function include(y, radius) { top = Math.min(top, y - radius); bottom = Math.max(bottom, y + radius); }
   for (const [i, frame] of step.frames.entries()) {
@@ -145,6 +180,7 @@ function paintGhost(scene, view, opacity) {
   const previous = ctx;
   try {
     ctx = ghostContext;
+    drawCarrierHighlight(scene, view);
     moleculeRenderers[view](scene);
   } finally { ctx = previous; }
   ctx.save();
@@ -162,6 +198,7 @@ function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghos
   else {
     ctx.save();
     ctx.globalAlpha *= opacity;
+    drawCarrierHighlight(scene, view);
     moleculeRenderers[view](scene);
     if (labels) drawSceneLabels(scene, view, false);
     ctx.restore();
@@ -172,13 +209,7 @@ function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghos
   } else atomHitAreas.length = count;
 }
 
-function offsetPose(scene, dx, dy) {
-  return { ...scene, positions: new Map([...scene.positions].map(([id, point]) =>
-    [id, { ...point, x: point.x + dx, y: point.y + dy }])) };
-}
-
-function enzymeComponent(scene) {
-  const anchor = scene.step.protein?.anchor;
+function connectedAtoms(scene, anchor) {
   const members = new Set(anchor ? [anchor] : []);
   for (const atom of members) {
     for (const { a, b, order } of scene.bonds) {
@@ -190,10 +221,59 @@ function enzymeComponent(scene) {
   return members;
 }
 
+function carrierTone(id) {
+  return ["atp", "gtp", "nadh", "nadph", "fadh2"].includes(id) ? "warm" : "cool";
+}
+
+function drawCarrierHighlight(scene, view) {
+  if (!mapUI["highlight-carriers"].checked) return;
+  const nucleotide = scene.positions.has("ntpa");
+  const anchor = nucleotide ? "ntpa" : scene.positions.has("nn1") ? "nn1" : null;
+  if (!anchor) return;
+  const members = connectedAtoms(scene, anchor);
+  const id = nucleotide ? (members.has("moveP") ? "atp" : "adp") : (members.has("hydride") ? "nadh" : "nad");
+  const family = mapUI["highlight-family"].value;
+  if (family && family !== mapData().metabolites[id]?.family) return;
+  const path = new Path2D();
+  function surround(point, radius) {
+    path.moveTo(point.x + radius, point.y);
+    path.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    path.closePath();
+  }
+  const glyphs = sceneGlyphs(scene, view)?.filter(glyph => glyph.members.every(id => members.has(id)));
+  if (glyphs?.length) {
+    for (const glyph of glyphs) {
+      const center = centerOf(glyph.center.map(id => scene.positions.get(id)));
+      const shape = Array.isArray(glyph.shape) ? glyph.shape[scene.frameIndex] : glyph.shape;
+      const radius = (glyph.size + 4) * scene.scale;
+      const vertices = glyphVertices[shape];
+      if (!vertices) surround(center, radius);
+      else {
+        for (const [i, [x, y]] of vertices.entries()) {
+          const method = i ? "lineTo" : "moveTo";
+          path[method](center.x + x * radius, center.y + y * radius);
+        }
+        path.closePath();
+      }
+    }
+  } else {
+    for (const id of members) {
+      const atom = scene.positions.get(id);
+      const margin = scene.step.contextFragments?.includes(id) ? 19 : 6;
+      const radius = view === "skeletal" ? 11 : (atoms[atom.element] ?? atoms.C)[1] + margin;
+      surround(atom, radius * scene.scale);
+    }
+  }
+  ctx.save();
+  ctx.fillStyle = carrierTone(id) === "warm" ? "#e8ac8057" : "#8faed656";
+  ctx.fill(path);
+  ctx.restore();
+}
+
 function drawStation(station, time) {
   const { step, index, slots, panel } = station;
   const lane = representativeLane(index);
-  const slot = slots[index === 5 && time < overview.timeline.reactions[index].start ? 1 : lane];
+  const slot = slots[lane];
   const { incoming, incomingIds, departures } = slot;
   const reaction = overview.timeline.reactions[index];
   const progress = time < reaction.start ? 0 : progressAtTime(reaction.plan, (time - reaction.start) * reaction.rate);
@@ -209,22 +289,20 @@ function drawStation(station, time) {
     drawCascadeMolecule(sceneWithAtoms(scene, id => incomingIds.has(id)), mapping,
       { opacity: (upcoming === "ghost" ? .24 : 1) * (1 - intervalProgress(dock, .55, 1)), ghost: true });
   }
-  if (index === 5 && time < reaction.start) {
-    const direct = slots[0].incoming;
-    if (time >= direct.window.end) {
-      const joining = slots[1].incoming.window;
-      const amount = 1 - intervalProgress(time, joining.end - 300, joining.end);
-      drawCascadeMolecule(overview.layout.motions.get(direct).after, atomTrack(index, 0), { opacity: amount });
-    }
-  }
   const visible = active ? scene : sceneWithAtoms(scene, id => (arrived || !incomingIds.has(id)) && !outgoing.has(id));
   if (outgoing.size) {
-    const enzyme = enzymeComponent(visible);
-    const departure = departures[0].window;
+    const enzyme = connectedAtoms(visible, visible.step.protein?.anchor);
+    const departure = departures.find(move => time >= move.window.start).window;
     const fade = intervalProgress(time, departure.start, departure.start + 340);
+    const waiting = departures.filter(move => time < move.window.start);
+    const holding = new Set(waiting.flatMap(move => move.outgoing));
+    const retained = sceneWithAtoms(visible, id => holding.has(id));
+    const names = new Set(waiting.map(move => mapData().metabolites[move.metabolite].label));
+    retained.labels = scene.labels.filter(([, , title]) => names.has(title));
     drawCascadeMolecule(sceneWithAtoms(visible, id => enzyme.has(id)), mapping);
-    drawCascadeMolecule(sceneWithAtoms(visible, id => !enzyme.has(id)), mapping,
+    drawCascadeMolecule(sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id)), mapping,
       { opacity: lerp(1, .18, fade), ghost: true });
+    drawCascadeMolecule(retained, mapping, { labels: true });
     return;
   }
   const selectedFamily = mapUI["highlight-family"].value;
@@ -239,25 +317,35 @@ function prepareHandoff(move, stations) {
   const source = stations[move.from];
   const destination = stations[move.to];
   const before = sceneWithAtoms(cascadePose(source, 1), id => move.outgoing.includes(id));
-  let after = sceneWithAtoms(cascadePose(destination, 0), id => move.incoming.includes(id));
+  const after = sceneWithAtoms(cascadePose(destination, 0), id => move.incoming.includes(id));
   const start = backboneCenter(before);
   const end = backboneCenter(after);
-  // The bypass copy parks to the left of the payoff pose until the second G3P arrives.
-  // A compartment transport could supply a separate authored destination level.
-  const bypass = move.to > move.from + 1;
-  if (bypass) after = offsetPose(after, -Math.min(destination.width * .18, 100), start.y - end.y);
-  return { before, after, start, end: backboneCenter(after) };
+  const xs = [...after.positions.values()].map(atom => atom.x);
+  const separation = Math.max(...xs) - Math.min(...xs) + 32 * after.scale;
+  return { before, after, start, end, stagingOffset: (move.window.joinPosition ?? 0) * separation };
+}
+
+function handoffProgress(move, ratio) {
+  const joining = move.window.joinPosition !== null;
+  return { pose: joining ? intervalProgress(ratio, 0, .70) : ease(ratio),
+    join: joining ? intervalProgress(ratio, .78, 1) : 0 };
+}
+
+function handoffCenter(move, ratio) {
+  const { start, end, stagingOffset } = overview.layout.motions.get(move);
+  const { pose, join } = handoffProgress(move, ratio);
+  return { x: lerp(start.x, end.x + stagingOffset * (1 - join), pose), y: start.y };
 }
 
 function sampleHandoff(move, ratio) {
-  const { before, after, start, end } = overview.layout.motions.get(move);
-  const t = ease(ratio);
-  const center = { x: lerp(start.x, end.x, t), y: start.y };
+  const { before, after, start, end, stagingOffset } = overview.layout.motions.get(move);
+  const { pose: t, join } = handoffProgress(move, ratio);
+  const center = handoffCenter(move, ratio);
   const scale = lerp(before.scale, after.scale, t);
   const transformedBefore = new Map(), transformedAfter = new Map();
   for (const [a, b] of move.atoms) {
     const from = before.positions.get(a), to = after.positions.get(b);
-    const x = lerp(from.x, to.x, t), y = lerp(from.y, to.y, t);
+    const x = lerp(from.x, to.x + stagingOffset * (1 - join), t), y = lerp(from.y, to.y, t);
     transformedBefore.set(a, { ...from, x, y });
     transformedAfter.set(b, { ...to, x, y });
   }
@@ -279,20 +367,31 @@ function sampleHandoff(move, ratio) {
 
 function visibleHandoffs(clip) {
   const moves = clip.moves ?? [];
-  return clip.index >= 5 ? moves.filter(move => move.lane === representativeLane(clip.index)) : moves;
+  return moves.filter(move => {
+    const from = mapData().reactions[move.from];
+    if (from.turns === 1 || clip.joins.includes(move.to) || clip.splits.includes(move.from)) return true;
+    return handoffLane(move, "from") === representativeLane(move.from);
+  });
 }
 
 function drawHandoff(move, clip, left, right) {
   const ratio = (overview.time - clip.start) / (clip.end - clip.start);
   const { from, to, center } = sampleHandoff(move, ratio);
   if (center.x < left - 160 || center.x > right + 160) return;
-  const fade = intervalProgress(ratio, .36, .64);
+  const joining = move.window.joinPosition !== null;
+  const fade = intervalProgress(ratio, .30, .60);
+  const targetLane = handoffLane(move, "to");
+  const merged = joining && targetLane !== representativeLane(move.to);
+  const visibility = merged ? 1 - intervalProgress(ratio, .83, .995) : 1;
   const metabolite = mapData().metabolites[move.metabolite];
   const selected = mapUI["highlight-family"].value;
-  const alpha = selected && selected !== metabolite.family ? .38 : 1;
-  drawCascadeMolecule(from, atomTrack(move.from, move.lane), { opacity: (1 - fade) * alpha });
-  drawCascadeMolecule(to, atomTrack(move.to, move.lane), { opacity: fade * alpha });
+  const alpha = (selected && selected !== metabolite.family ? .38 : 1) * visibility;
+  drawCascadeMolecule(from, atomTrack(move.from, handoffLane(move, "from")), { opacity: (1 - fade) * alpha });
+  drawCascadeMolecule(to, atomTrack(move.to, targetLane), { opacity: fade * alpha });
   const visible = fade < .5 ? from : to;
   const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
-  label(metabolite.label, center.x, bottom + Math.max(15, 13 * visible.scale), C.text, Math.max(11, 12 * visible.scale), "center", 650);
+  if (!merged || ratio < .88) {
+    const name = joining && ratio >= .88 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;
+    label(name, center.x, bottom + Math.max(15, 13 * visible.scale), C.text, Math.max(11, 12 * visible.scale), "center", 650);
+  }
 }

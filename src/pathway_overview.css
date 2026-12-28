@@ -23,14 +23,24 @@
     background: transparent; font-size: 14px; line-height: 1.2; font-weight: 650; text-align: left; pointer-events: auto; }
   .overview-station button:hover { border-color: var(--line); background: var(--surface); }
   .overview-station button[aria-current="step"] { color: var(--mint); background: #e6eee8; border-color: #c3d5c9; }
-  .overview-station .station-count { color: var(--mint); background: #e7eee5; padding: 1px 6px;
-    border-radius: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .overview-carrier { display: flex; align-items: center; gap: 3px; white-space: nowrap;
-    font-size: 11px; font-weight: 690; color: var(--muted); }
-  .carrier-token { padding: 1px 4px; border-radius: 4px; background: #f0eee7; }
-  .carrier-token.warm { background: #f0dccd; color: #85421f; }
-  .carrier-token.cool { background: #e1e9f3; color: #305489; }
-  .overview-dim { opacity: .38; }
+  .station-badges { position: absolute; display: flex; align-items: center; gap: 11px;
+    transform: translate(-100%, -100%); pointer-events: none; }
+  .station-count, .carrier-badge { display: grid; place-items: center; flex: none; position: relative;
+    white-space: nowrap; line-height: 1; box-shadow: 0 2px 3px #463b222b, inset 0 1px #ffffff70;
+    background-image: linear-gradient(153deg, #ffffff43, #ffffff00 66%, #745e2410);
+    border: 1px solid #2e33231a; text-shadow: 0 1px #ffffff62; }
+  .station-count { width: 47px; height: 47px; border-radius: 50%;
+    color: #355d3d; background-color: #e5ecd8; font-size: 21px; font-weight: 750; pointer-events: auto; }
+  .station-count:hover, .station-count[aria-pressed="true"] { background-color: #d3e0c2; }
+  .carrier-badge { min-width: 46px; height: 36px; padding-inline: 8px; border-radius: 18px;
+    font-size: 13px; font-weight: 730; transition: background-color .22s ease, color .22s ease; }
+  .carrier-badge[data-tone="pending"] { background-color: #eeece4; color: #817f77; box-shadow: 0 1px 2px #463b2218; }
+  .carrier-badge[data-tone="warm"] { background-color: #eebf9e; color: #7c3527; }
+  .carrier-badge[data-tone="cool"] { background-color: #cfdced; color: #31558a; }
+  .carrier-count { position: absolute; right: -6px; top: -4px; display: grid; place-items: center;
+    min-width: 20px; height: 20px; border-radius: 50%; border: 1px solid #d8d1bf;
+    background: #faf5e7; color: #536344; font-size: 9px; box-shadow: 0 1px 2px #463b221f; }
+  .carrier-badge[data-total] .carrier-count { visibility: hidden; }
   .overview-transport { border-top: 1px solid var(--line); min-height: 56px; }
   .overview-transport .primary { min-width: 115px; }
   .overview-stage { flex: 0 1 235px; font-size: 12px; font-weight: 650; }
@@ -50,6 +60,8 @@
     .overview-stage { flex: 1 1 108px; }
     .trace-note { order: 4; }
     .overview-station button { font-size: 12px; }
+    .station-count { width: 40px; height: 40px; font-size: 17px; }
+    .carrier-badge { min-width: 42px; height: 32px; font-size: 12px; }
     .overview-transport .button { padding: 5px 9px; }
   }
   @media (max-width: 430px) {

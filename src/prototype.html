@@ -199,7 +199,7 @@
       <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
         <span id="overview-atp"></span><span id="overview-nadh"></span>
       </div>
-      <span class="overview-axis-note" title="Height shows cumulative net Gibbs free-energy change per mole of starting glucose. Each handoff stays at the same level.">Height · net ΔG per glucose</span>
+      <span class="overview-axis-note" title="Pane edge ticks show cumulative net ΔG per glucose. Molecules in coupled reactions follow their own coupled terms. Same-compartment handoffs stay level.">Edge ticks · net ΔG per glucose</span>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
     </div>
     <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
@@ -1336,8 +1336,8 @@ function drawSceneLabels(scene, view, coupledLabels = true) {
   ctx.font = "650 " + size + "px system-ui, sans-serif";
   for (const [x, y, text, group] of scene.labels) {
     if (group !== "@protein" && printed.has(text)) continue;
-    const term = coupledLabels ? groupEnergy(step, group) : 0;
-    const caption = term ? (term < 0 ? "↓ " : "↑ ") + text : text;
+    const term = groupEnergy(step, group);
+    const caption = coupledLabels && term ? (term < 0 ? "↓ " : "↑ ") + text : text;
     const half = ctx.measureText(caption).width / 2;
     const center = Math.max(left + half + 4, Math.min(left + width - half - 4, offset + x * scale));
     const energy = netTrack(step) ? moleculeOffset(step, "", progress, panel.energyScale)
@@ -1346,7 +1346,7 @@ function drawSceneLabels(scene, view, coupledLabels = true) {
     while (placed.some(other => Math.abs(other.y - row) < size + 2
       && Math.abs(other.x - center) < other.half + half + 4)) row += size + 2;
     placed.push({ x: center, y: row, half });
-    label(caption, center, row, term < 0 ? C.donor : term > 0 ? C.acceptor : C.text, size, "center", 650);
+    label(caption, center, row, coupledLabels && term ? (term < 0 ? C.donor : C.acceptor) : C.text, size, "center", 650);
   }
 }
 
