@@ -151,6 +151,7 @@ function bendImplicitCarbons(scene, points) {
 
 function drawSkeletal(scene) {
   const { scale, selected, before, after, bonds, positions, ratio } = scene;
+  const alpha = ctx.globalAlpha;
   const fontSize = Math.max(9, Math.min(27, 11.5 * scale));
   ctx.font = "750 " + fontSize + "px system-ui, sans-serif";
   const points = new Map();
@@ -181,13 +182,13 @@ function drawSkeletal(scene) {
     const to = points.get(b);
     const side = order > 1 && order <= 2 ? ringSide(neighbors, points, a, b) : 0;
     for (const stroke of skeletalBondStrokes(from, to, order, side, scale)) {
-      ctx.globalAlpha = stroke.opacity;
+      ctx.globalAlpha = alpha * stroke.opacity;
       ctx.lineCap = stroke.dashed ? "round" : "butt";
       ctx.setLineDash(stroke.dashed ? [2.3 * scale, 3.2 * scale] : []);
       line(stroke.a.x, stroke.a.y, stroke.b.x, stroke.b.y, moleculeBondColor(from, to), Math.max(1.2, 1.85 * scale));
     }
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = alpha;
   ctx.setLineDash([]);
   for (const [id, atom] of points) {
     if (atom.text) {
@@ -605,7 +606,7 @@ function shapeLayout(visuals) {
 }
 
 function sceneGlyphs(scene, view) {
-  if (view === "shapes") return shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
+  if (view === "shapes") return scene.glyphs ?? shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
 }
 
 function drawMoleculeShapes(scene) {

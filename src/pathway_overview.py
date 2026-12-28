@@ -36,12 +36,73 @@ CARRIERS = {
 }
 ACRONYMS = ("HK", "PGI", "PFK", "ALDO", "TPI", "GAPDH", "PGK", "PGM", "ENO", "PK")
 ORDER = ("hk", "pgi", "pfk", "aldo", "tpi", "gapdh", "pgk", "pgm", "eno", "pk")
-ICONS = {
-    "glucose": ("hexagon", 0), "g6p": ("hexagon", 1), "f6p": ("pentagon", 1),
-    "fbp": ("pentagon", 2), "gap": ("chain", 1), "dhap": ("chain", 1),
-    "bpg": ("chain", 2), "3pg": ("chain", 1), "2pg": ("chain", 1),
-    "pep": ("chain", 1), "pyruvate": ("chain", 0),
-}
+
+
+def sequential(prefix, positions):
+    return [f"{prefix}{position}" for position in positions]
+
+
+def phosphate(prefix):
+    return [prefix + atom for atom in "Pabc"]
+
+
+def carbon_sites(carbons, oxygens):
+    return sequential("sc", carbons) + sequential("so", oxygens)
+
+
+def component(frame, atom):
+    connected = {atom}
+    pending = [atom]
+    neighbors = {key: [] for key in frame["atoms"]}
+    for a, b, order in frame["bonds"]:
+        if order > 0:
+            neighbors[a].append(b)
+            neighbors[b].append(a)
+    while pending:
+        for neighbor in neighbors[pending.pop()]:
+            if neighbor not in connected:
+                connected.add(neighbor)
+                pending.append(neighbor)
+    return sorted(connected)
+
+
+def handoffs(steps):
+    hexose = carbon_sites(range(1, 7), range(1, 7))
+    triose = carbon_sites((1, 2, 3), (1, 2, 3))
+    carbons = sequential("sc", (1, 2, 3))
+    gap = carbons + ["scarbonyl", "soh2", "so3"] + phosphate("p3")
+    bpg = gap + ["piP", "pia", "pib", "pic", "pid"]
+    glycerate = carbons + ["sa", "su", "so2", "so3"]
+    pep = carbons + ["sa", "su", "so2"]
+    results = []
+
+    def add(source, target, metabolite, start, end, lane=0):
+        before, after = steps[source]["frames"][-1], steps[target]["frames"][0]
+        outgoing = component(before, start[0])
+        incoming = component(after, end[0])
+        pairs = list(zip(start, end, strict=True))
+        assert len(set(start)) == len(start) and len(set(end)) == len(end)
+        assert set(start) <= set(outgoing) and set(end) <= set(incoming)
+        assert all(before["atoms"][a][0] == after["atoms"][b][0] for a, b in pairs)
+        # Every pictured heavy atom of the intermediate must move. Explicit hydrogens can differ by scene.
+        assert set(outgoing) - set(start) <= {a for a in outgoing if before["atoms"][a][0] == "H"}
+        assert set(incoming) - set(end) <= {a for a in incoming if after["atoms"][a][0] == "H"}
+        results.append({"from": source, "to": target, "lane": lane, "metabolite": metabolite,
+                        "outgoing": outgoing, "incoming": incoming, "atoms": pairs})
+
+    add(0, 1, "g6p", hexose + phosphate("move"), hexose + phosphate("p6"))
+    add(1, 2, "f6p", hexose + phosphate("p6"), hexose + phosphate("p6"))
+    add(2, 3, "fbp", hexose + phosphate("p6") + phosphate("move"), hexose + phosphate("p6") + phosphate("p1"))
+    add(3, 4, "dhap", carbon_sites((3, 2, 1), (3, 2, 1)) + phosphate("p1"), triose + phosphate("p3"))
+    add(3, 5, "gap", carbon_sites((4, 5, 6), (4, 5, 6)) + phosphate("p6"), gap)
+    add(4, 5, "gap", triose + phosphate("p3"), gap, lane=1)
+    for lane in (0, 1):
+        add(5, 6, "bpg", bpg, gap + phosphate("move") + ["so1"], lane)
+        add(6, 7, "3pg", carbons + ["scarbonyl", "so1", "soh2", "so3"] + phosphate("p3"),
+            glycerate + phosphate("return"), lane)
+        add(7, 8, "2pg", glycerate + phosphate("loan"), glycerate[:-1] + ["waterO"] + phosphate("p2"), lane)
+        add(8, 9, "pep", pep + phosphate("p2"), pep + phosphate("move"), lane)
+    return results
 
 
 def overview_data(steps):
@@ -59,8 +120,10 @@ def overview_data(steps):
         reactions.append({"label": ACRONYMS[index], "turns": len(tracks), "carriers": CARRIERS.get(step["id"]),
                           "carbonMaps": atom_maps})
     return {
-        "metabolites": {id_: {"label": label, "name": name, "family": family, "icon": ICONS.get(id_)}
+        "metabolites": {id_: {"label": label, "name": name, "family": family}
                         for id_, (label, name, family) in METABOLITES.items()},
         "stages": [[{"metabolite": metabolite, "origins": origins} for metabolite, origins in stage] for stage in STAGES],
         "reactions": reactions,
+        "handoffs": handoffs(steps),
+        "substrate": component(steps[0]["frames"][0], "sc1"),
     }

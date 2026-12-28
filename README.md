@@ -10,6 +10,6 @@ Keep drafts on a local working branch. GitHub Pages publishes from `main` in the
 
 ## Overview data
 
-The vertical desktop scale uses cumulative reaction free energy per mole of starting glucose. The mobile map shows the same values left to right. Use the settings to review the selected conditions. The overview defaults to a consistent [approximate erythrocyte profile](https://www.rose-hulman.edu/~brandt/Chem330/Glycolysis_handout.pdf#page=14).
+The reaction stations descend according to cumulative reaction free energy per mole of starting glucose. The overview uses one horizontally scrollable canvas and defaults to a consistent [approximate erythrocyte profile](https://www.rose-hulman.edu/~brandt/Chem330/Glycolysis_handout.pdf#page=14).
 
-Carbon provenance is specified for the glycolytic carbon backbone in `src/pathway_overview.py`. The two triose copies retain distinct origins, even where the map displays a single stage with a count of two.
+Handoffs in `src/pathway_overview.py` map the heavy atoms of each intermediate from its product pose to its next substrate pose. The two triose copies run through separate lanes in the payoff phase. The direct G3P reaches GAPDH while DHAP is converted in its own station. Carbon tracing follows both branches using their original glucose positions.

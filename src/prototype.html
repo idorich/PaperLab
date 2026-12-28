@@ -196,33 +196,45 @@
   </header>
   <section class="overview" id="overview" aria-labelledby="overview-title" hidden>
     <div class="overview-toolbar">
-      <div class="overview-playback">
-        <button class="button primary" id="overview-play" type="button">Play pathway</button>
-        <button class="button" id="overview-restart" type="button" title="Return to the start of the pathway">Restart</button>
-      </div>
+      <label class="overview-select">Molecule view
+        <select id="overview-view">
+          <option value="shapes" selected>Molecule shapes</option>
+          <option value="balls">Ball and stick</option>
+          <option value="skeletal">Skeletal notation</option>
+        </select>
+      </label>
+      <label class="overview-select" for="trace-atom">Trace a carbon
+        <select id="trace-atom">
+          <option value="">Choose an atom</option>
+          <option value="1">Glucose C1</option><option value="2">Glucose C2</option>
+          <option value="3">Glucose C3</option><option value="4">Glucose C4</option>
+          <option value="5">Glucose C5</option><option value="6">Glucose C6</option>
+        </select>
+      </label>
       <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
         <span id="overview-atp"></span><span id="overview-nadh"></span>
       </div>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
     </div>
-    <div class="overview-tracebar">
-      <label for="trace-atom">Trace a carbon</label>
-      <select id="trace-atom" aria-label="Trace a glucose carbon">
-        <option value="">Choose an atom</option>
-        <option value="1">Glucose C1</option><option value="2">Glucose C2</option>
-        <option value="3">Glucose C3</option><option value="4">Glucose C4</option>
-        <option value="5">Glucose C5</option><option value="6">Glucose C6</option>
-      </select>
-      <span class="trace-note" id="trace-note" aria-live="polite"></span>
-      <div id="trace-sites" class="trace-sites" role="group" aria-label="Carbons in the selected stage" hidden></div>
+    <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
+      <div class="overview-track" id="overview-track">
+        <canvas class="overview-canvas" id="overview-canvas" role="img" aria-label="Glucose and its products moving between ten enzymes"></canvas>
+        <div id="overview-stations"></div>
+      </div>
+      <div class="atom-tooltip overview-tooltip" id="overview-tooltip" aria-hidden="true" hidden></div>
     </div>
-    <div class="overview-plot" id="overview-plot" aria-label="Cumulative Gibbs free-energy profile of glycolysis"></div>
+    <div class="overview-transport">
+      <button class="button primary" id="overview-play" type="button">Play pathway</button>
+      <button class="button" id="overview-restart" type="button" title="Return to glucose">Restart</button>
+      <div class="overview-timeline">
+        <input type="range" id="overview-progress" min="0" max="10000" value="0" aria-label="Whole pathway progress">
+        <div id="overview-keyframes" class="overview-keyframes" role="group" aria-label="Reaction start points"></div>
+      </div>
+      <span id="overview-stage" class="overview-stage"></span>
+      <span class="trace-note" id="trace-note" aria-live="polite"></span>
+    </div>
   </section>
   <section class="explorer" aria-labelledby="enzyme">
-    <div class="overview-preview" id="overview-preview" hidden>
-      <span class="overview-preview-heading" id="overview-preview-title"></span>
-      <button class="button" id="overview-inspect" type="button">Open reaction ↗</button>
-    </div>
     <div class="viewport">
       <canvas id="canvas" role="img" aria-label="Synchronized ball-and-stick scene and schematic Gibbs free-energy chart"></canvas>
       <div id="atom-tooltip" class="atom-tooltip" aria-hidden="true" hidden></div>
@@ -285,6 +297,8 @@
       <legend>Pathway overview</legend>
       <div class="options">
         <label><input id="highlight-carriers" type="checkbox" checked> Highlight energy carriers</label>
+        <label><input id="overview-ghosts" type="checkbox"> Show ghost substrates</label>
+        <label><input id="overview-follow" type="checkbox" checked> Follow the animation while playing</label>
       </div>
       <div class="select-options">
         <label for="highlight-family">Highlight a molecule family</label>
@@ -364,7 +378,7 @@ const ui = Object.fromEntries([
   "reaction-nav", "previous-reaction", "next-reaction",
 ].map(id => [id, byId(id)]));
 const state = { data: builtIn, index: 0, progress: 0, playback: null, previousTime: null, plan: null, elapsed: 0 };
-const ctx = ui.canvas.getContext("2d");
+let ctx = ui.canvas.getContext("2d");
 const C = {
   text: "#263831", muted: "#54645b", net: "#222321",
   grid: "#e8e1d5", dim: "#918b7d", bond: "#89847a",
@@ -387,8 +401,10 @@ let sceneEnergyScale = 1;
 const energyVersions = new WeakMap();
 const energySymbols = { biochemical: "ΔG°′", chemical: "ΔG°", cellular: "ΔG", "red-cell": "ΔG" };
 function current() {
-  const step = state.data.steps[state.index];
-  const mode = ui["energy-condition"].value;
+  return stepWithEnergy(state.data.steps[state.index], ui["energy-condition"].value);
+}
+
+function stepWithEnergy(step, mode) {
   if (mode === "biochemical") return step;
   let versions = energyVersions.get(step);
   if (!versions) energyVersions.set(step, versions = {});
@@ -1342,10 +1358,10 @@ function drawSceneLabels(scene, view) {
 /* MOLECULE RENDERERS */
 
 function drawScene(step, panel, plot, stacked) {
-  const view = overview.open ? "shapes" : ui["molecule-view"].value;
+  const view = ui["molecule-view"].value;
   const { left, width, baseline } = panel;
   const scene = sampleReactionScene(step, panel, state.progress);
-  if (ui.ranges.checked && !overview.open) drawMoleculeRanges(step, panel, scene.offset);
+  if (ui.ranges.checked) drawMoleculeRanges(step, panel, scene.offset);
   if (step.protein) {
     const proteinGlyph = sceneGlyphs(scene, view)?.find(glyph => glyph.members.includes(step.protein.anchor));
     drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale,
@@ -1381,7 +1397,7 @@ function draw() {
   const height = ui.canvas.clientHeight;
   if (!width || !height) return;
   atomHitAreas = [];
-  const graph = !overview.open && ui.overall.checked && Boolean(finite(step.delta) || step.profile);
+  const graph = ui.overall.checked && Boolean(finite(step.delta) || step.profile);
   const both = graph && Boolean(step.frames);
   const stacked = both && width < 750 && height > 400;
   const chartWidth = both && !stacked ? Math.min(390, Math.max(width * .24, Math.min(264, width * .44))) : width;

@@ -1,36 +1,46 @@
 const overview = {
-  open: false, pin: null, hover: null, playing: null, started: null, plan: null,
-  geometry: null, plotStages: [], stepButtons: [], pickedStage: null,
+  open: false, pin: null, hover: null, time: 0, elapsedAtStart: 0, started: 0,
+  animation: null, redraw: null, layout: null, timeline: null, hits: [],
 };
 const mapUI = Object.fromEntries([
   "overview", "overview-title", "overview-toggle", "overview-play", "overview-restart",
-  "overview-atp", "overview-nadh", "overview-source", "overview-plot", "overview-options",
-  "trace-atom", "trace-note", "trace-sites", "highlight-carriers", "highlight-family",
-  "overview-preview", "overview-preview-title", "overview-inspect",
+  "overview-atp", "overview-nadh", "overview-source", "overview-options", "overview-view",
+  "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations",
+  "overview-progress", "overview-keyframes", "overview-stage", "overview-ghosts", "overview-follow",
+  "trace-atom", "trace-note", "highlight-carriers", "highlight-family",
 ].map(id => [id, byId(id)]));
 const mapData = () => state.data === builtIn ? builtIn.overview : null;
-const onPhone = () => matchMedia("(max-width: 799px)").matches;
 const activeCarbon = () => overview.hover ?? overview.pin;
+const surface = mapUI["overview-canvas"];
+const scroller = mapUI["overview-scroll"];
+const overviewContext = surface.getContext("2d");
 
 function configureOverview() {
   const available = Boolean(mapData());
   mapUI["overview-toggle"].hidden = !available;
   mapUI["overview-options"].hidden = !available;
   ui["energy-condition"].querySelector('[value="red-cell"]').hidden = !available;
-  overview.pin = overview.hover = overview.pickedStage = null;
   if (!available && overview.open) showOverview(false);
-  renderTraceSites();
+  overview.pin = overview.hover = null;
+  overview.timeline = null;
+  overview.layout = null;
   updateTrace();
 }
 
-function showOverview(open) {
+function overviewMode() {
+  const mode = ui["energy-condition"].value;
+  return mode === "cellular" ? "red-cell" : mode;
+}
+
+function showOverview(open, destination) {
   if (open && !mapData()) return;
+  const position = overview.open && overview.timeline ? pathwayPosition() : null;
   pause();
   stopOverview();
   overview.open = open;
   overview.hover = null;
   document.body.classList.toggle("overview-open", open);
-  for (const id of ["overview", "overview-title", "overview-preview"]) mapUI[id].hidden = !open;
+  for (const id of ["overview", "overview-title"]) mapUI[id].hidden = !open;
   mapUI["overview-toggle"].textContent = open ? "Reaction view" : "Overview";
   mapUI["overview-toggle"].setAttribute("aria-expanded", open);
   ui["energy-condition"].querySelector('[value="cellular"]').hidden = open;
@@ -39,310 +49,480 @@ function showOverview(open) {
     updateEnergyDisplay();
   }
   history.replaceState(null, "", open ? "#overview" : location.href.split("#")[0]);
-  layoutOverview();
-  syncDisplay();
-}
-
-function overviewEnergy(step) {
-  const mode = ui["energy-condition"].value;
-  if (mode === "biochemical") return step.delta;
-  return step.conditions[mode === "cellular" ? "red-cell" : mode].delta;
-}
-
-function svgNode(kind, attributes, value) {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", kind);
-  for (const [name, content] of Object.entries(attributes)) element.setAttribute(name, content);
-  if (value !== undefined) element.textContent = value;
-  return element;
-}
-
-function positionOverlay(element, x, y) {
-  element.style.left = `${x}px`;
-  element.style.top = `${y}px`;
-  return element;
-}
-
-function buildStage(stage, index, point, cumulative, mobile, data) {
-  const first = data.metabolites[stage[0].metabolite];
-  const different = stage[1] && stage[0].metabolite !== stage[1].metabolite;
-  const caption = first.label + (different ? " + DHAP" : stage.length > 1 ? " ×2" : "");
-  const button = node("button", undefined, "overview-stage");
-  button.type = "button";
-  const energy = signed(cumulative) + " kJ per mol glucose";
-  const fullName = stage.map(copy => data.metabolites[copy.metabolite].name).join(" + ");
-  button.title = `${fullName} · ${energy} · Inspect carbons`;
-  button.setAttribute("aria-label", button.title);
-  button.dataset.family = first.family;
-  button.toggleAttribute("data-inspected", overview.pickedStage === index);
-  const pointIcon = node("span", undefined, "overview-stage-point");
-  if (!mobile) {
-    const [shape, phosphates] = first.icon;
-    pointIcon.dataset.shape = shape;
-    pointIcon.append(node("span", undefined, "overview-stage-silhouette"));
-    for (let i = 0; i < phosphates; i += 1) pointIcon.append(node("span", undefined, "overview-stage-phosphate"));
+  if (open) {
+    if (!overview.timeline) {
+      buildCascadeTimeline();
+      const reaction = overview.timeline.reactions[state.index];
+      overview.time = reaction.start + timeAtProgress(reaction.plan, state.progress) / reaction.rate;
+    }
+    layoutOverview();
+    seekOverview(overview.time);
+  } else if (mapData() && (position || destination !== undefined)) {
+    selectStep(destination ?? position.index);
+    if (position && state.index === position.index) seekProgress(position.progress);
   }
-  button.append(pointIcon, node("span", caption, "overview-stage-label"));
-  button.addEventListener("click", () => inspectStage(index));
-  const tracer = node("span", undefined, "overview-tracer");
-  tracer.hidden = true;
-  positionOverlay(button, point.x, point.y);
-  positionOverlay(tracer, point.x + (mobile ? 26 : 0), point.y - (mobile ? 16 : 24));
-  return { button, tracer, stage };
 }
 
-function carrierBadge(pair, turns, data) {
-  const [from, to] = pair;
+function buildCascadeTimeline() {
+  const { handoffs } = mapData();
+  const rate = 2.15;
+  let time = 0;
+  const segments = [];
+  const reactions = state.data.steps.map((step, index) => {
+    const plan = makePlaybackPlan(step.frames, ui["playback-mode"].value);
+    const reaction = { index, plan, rate, start: time, end: time + plan.duration / rate };
+    segments.push(reaction);
+    time = reaction.end;
+    const moves = handoffs.filter(move => move.from === index);
+    if (moves.length) {
+      const handoff = { index, moves, start: time, end: time + (moves.some(move => move.to > index + 1) ? 1650 : 1200) };
+      segments.push(handoff);
+      for (const move of moves) move.window = { start: handoff.start, end: handoff.end };
+      time = handoff.end;
+    }
+    return reaction;
+  });
+  overview.timeline = { segments, reactions, duration: time };
+  const markers = reactions.map(({ start, index }) => {
+    const button = node("button", undefined, "overview-marker");
+    button.type = "button";
+    button.title = `${index + 1}. ${state.data.steps[index].enzyme}`;
+    button.setAttribute("aria-label", "Go to " + button.title);
+    button.style.left = start / time * 100 + "%";
+    button.addEventListener("click", () => { stopOverview(); seekOverview(start); });
+    return button;
+  });
+  mapUI["overview-keyframes"].replaceChildren(...markers);
+}
+
+function pathwayPosition() {
+  const { segments } = overview.timeline;
+  const clip = segments.find(item => overview.time < item.end) ?? segments.at(-1);
+  const progress = clip.moves ? 1 : progressAtTime(clip.plan, (overview.time - clip.start) * clip.rate);
+  return { index: clip.index, progress, clip };
+}
+
+function makeCarrierBadge(pair, turns, data) {
   const badge = node("span", undefined, "overview-carrier");
-  const action = to === "adp" ? "spent" : "made";
-  badge.title = `${turns} ${data.metabolites[to === "adp" ? from : to].label} ${action} per glucose`;
-  for (const [index, id] of pair.entries()) {
-    if (index) badge.append(node("span", "→"));
+  const [from, to] = pair;
+  badge.title = `${turns} ${data.metabolites[to === "adp" ? from : to].label} ${to === "adp" ? "spent" : "made"} per glucose`;
+  const family = mapUI["highlight-family"].value;
+  for (const [side, id] of pair.entries()) {
+    if (side) badge.append(node("span", "→"));
     const color = id === "atp" || id === "nadh" ? "warm" : "cool";
     const token = node("span", data.metabolites[id].label,
       "carrier-token" + (mapUI["highlight-carriers"].checked ? ` ${color}` : ""));
-    token.classList.toggle("overview-dim", familyDimmed(data.metabolites[id].family));
+    token.classList.toggle("overview-dim", Boolean(family && family !== data.metabolites[id].family));
     badge.append(token);
   }
-  badge.append(node("span", `×${turns}`));
+  if (turns > 1) badge.append(node("span", `×${turns}`));
   return badge;
 }
 
-function familyDimmed(family) {
-  const selected = mapUI["highlight-family"].value;
-  return Boolean(selected && selected !== family);
-}
-
 function layoutOverview() {
-  const data = mapData();
-  if (!overview.open || !data) return;
-  if (onPhone()) stopOverview();
-  const plot = mapUI["overview-plot"];
-  const width = plot.clientWidth;
-  const height = plot.clientHeight;
-  const mobile = onPhone();
-  const compact = !mobile && width < 1130;
+  if (!overview.open || !mapData()) return;
+  const width = scroller.clientWidth;
+  const height = scroller.clientHeight;
   if (!width || !height) return;
-  const mode = ui["energy-condition"].value;
-  const source = mode === "chemical" ? state.data.steps[0].conditions.chemical.source
-    : mode === "biochemical" ? state.data.sources[0] : state.data.steps[0].conditions["red-cell"].source;
-  const reference = mapUI["overview-source"];
-  reference.href = source[1];
-  reference.textContent = mode === "chemical" ? "Chemical standard" : mode === "biochemical"
-    ? "Biochemical standard" : "Red-cell estimates";
-  reference.title = source[0];
-
-  const deltas = state.data.steps.map((step, index) => overviewEnergy(step) * data.reactions[index].turns);
+  const data = mapData();
+  const mode = overviewMode();
+  const steps = state.data.steps.map(step => stepWithEnergy(step, mode));
   const cumulative = [0];
-  for (const delta of deltas) cumulative.push(cumulative.at(-1) + delta);
-  const stepSize = Math.max(...cumulative) - Math.min(...cumulative) > 150 ? 50 : 25;
-  const min = Math.floor(Math.min(...cumulative) / stepSize) * stepSize;
-  const max = Math.ceil(Math.max(...cumulative) / stepSize) * stepSize;
-  const fraction = value => (max - value) / (max - min || 1);
-  const left = mobile ? 35 : 69;
-  const right = mobile ? Math.round(width * .49) : width - 56;
-  const top = mobile ? 52 : 61;
-  const bottom = mobile ? height - 27 : height - (compact ? 98 : 84);
-  const points = cumulative.map((value, index) => ({
-    x: lerp(left, right, mobile ? fraction(value) : index / deltas.length),
-    y: lerp(top, bottom, mobile ? index / deltas.length : fraction(value)),
-  }));
-  const svg = svgNode("svg", { viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
-  svg.append(svgNode("text", { x: mobile ? 13 : left, y: 21, class: "overview-axis" },
-    mobile ? "Cumulative ΔG drops to the right · kJ/mol glucose" : "Cumulative ΔG · kJ/mol glucose"));
-  for (let value = min; value <= max; value += stepSize) {
-    const label = value === 0 ? "0" : signed(value, 0);
-    if (mobile && value !== min && value !== max && value !== 0) continue;
-    const across = lerp(left, right, fraction(value));
-    const down = lerp(top, bottom, fraction(value));
-    svg.append(svgNode("line", mobile
-      ? { x1: across, x2: across, y1: top - 8, y2: bottom, stroke: C.grid }
-      : { x1: left - 3, x2: right + 17, y1: down, y2: down, stroke: C.grid }));
-    svg.append(svgNode("text", mobile
-      ? { x: across, y: top - 13, class: "overview-axis", "text-anchor": "middle" }
-      : { x: left - 11, y: down + 4, class: "overview-axis", "text-anchor": "end" }, label));
-  }
-  if (!mobile) {
-    svg.append(svgNode("text", { x: (points[0].x + points[5].x) / 2, y: 43, class: "overview-phases", "text-anchor": "middle" }, "ATP investment"));
-    svg.append(svgNode("text", { x: (points[5].x + points[10].x) / 2, y: 43, class: "overview-phases", "text-anchor": "middle" }, "Payoff · two trioses"));
-  }
-  const path = svgNode("polyline", { points: points.map(({ x, y }) => `${x},${y}`).join(" "),
-    fill: "none", stroke: "#517267", "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" });
-  svg.append(path);
-  const split = points[4];
-  const payoff = points[5];
-  const bypassX = (split.x + payoff.x) / 2;
-  const bypassY = (split.y + payoff.y) / 2;
-  const bypass = mobile
-    ? `M ${split.x} ${split.y} Q ${Math.max(7, bypassX - 48)} ${bypassY} ${payoff.x} ${payoff.y}`
-    : `M ${split.x} ${split.y} Q ${bypassX} ${bypassY + 84} ${payoff.x} ${payoff.y}`;
-  svg.append(svgNode("path", { d: bypass, fill: "none", stroke: "#949287", "stroke-width": 1.6,
-    "stroke-dasharray": "4 3", "data-g3p-bypass": "" }));
-  if (!mobile) svg.append(svgNode("text", { x: bypassX, y: bypassY + 55, class: "overview-axis",
-    "text-anchor": "middle" }, "G3P bypasses TPI"));
-
-  overview.stepButtons = data.reactions.map((reaction, index) => {
-    const step = state.data.steps[index];
-    const a = points[index];
-    const b = points[index + 1];
-    const x = mobile ? width - 57 : (a.x + b.x) / 2;
-    const y = mobile ? (a.y + b.y) / 2 : height - (compact ? 61 : 46);
-    const button = node("button", undefined, "button overview-reaction");
-    button.type = "button";
-    button.title = `${step.enzyme} · ${signed(deltas[index])} kJ/mol glucose`;
-    button.setAttribute("aria-label", `Open reaction ${index + 1}, ${button.title}`);
-    button.append(node("span", String(index + 1), "overview-number"), node("span", reaction.label));
-    button.addEventListener("click", () => openOverviewReaction(index));
-    positionOverlay(button, x, y);
-    const badgeY = y + (compact && index === 6 ? 43 : 25);
-    const badge = reaction.carriers ? positionOverlay(carrierBadge(reaction.carriers, reaction.turns, data), x, badgeY) : null;
-    if (reaction.carriers && !mobile) {
-      svg.append(svgNode("line", { x1: x, y1: (a.y + b.y) / 2 + 5, x2: x, y2: y - 17,
-        stroke: "#aeada1", "stroke-dasharray": "3 4" }));
-    }
-    return { button, badge };
+  for (const [index, step] of steps.entries()) cumulative.push(cumulative.at(-1) + step.delta * data.reactions[index].turns);
+  const min = Math.min(...cumulative);
+  const max = Math.max(...cumulative);
+  let left = 14;
+  const headerHeight = 39;
+  const drop = Math.min(height * .22, 194);
+  const heightForPair = (height - drop - headerHeight - 20) / 2;
+  const stations = steps.map((step, index) => {
+    const reaction = data.reactions[index];
+    const substrate = index === 0 ? data.substrate : null;
+    const turns = reaction.turns;
+    const top = 10 + (max - cumulative[index]) / (max - min || 1) * drop;
+    const panelHeight = turns === 2 ? heightForPair : height - drop - headerHeight - 20;
+    const footprint = reactionFootprint(step);
+    const unitWidth = Math.max(step.coupling ? 625 : 145, footprint.right - footprint.left);
+    const unitHeight = Math.max(...footprint.samples.map(frame => frame.bottom)) - Math.min(...footprint.samples.map(frame => frame.top));
+    // Use enough width for the available vertical scale, then let the shared fitter refine it.
+    const targetScale = Math.min(2.25, panelHeight / Math.max(step.coupling ? 350 : 145, unitHeight));
+    const stationWidth = Math.ceil(Math.max(Math.min(width * .85, 305), unitWidth * targetScale + 78));
+    const panels = Array.from({ length: turns }, (_, lane) => {
+      const panelTop = top + headerHeight + lane * panelHeight;
+      const panel = panelLayout(step, left, panelTop, stationWidth, panelHeight);
+      const fitted = fitMoleculeScale(step, panel);
+      const incoming = data.handoffs.find(move => move.to === index && move.lane === lane);
+      const departures = data.handoffs.filter(move => move.from === index && (turns === 1 || move.lane === lane));
+      return { panel: fitted, incoming, departures, incomingIds: new Set(incoming?.incoming ?? substrate ?? []) };
+    });
+    const station = { step, left, top, width: stationWidth, height: headerHeight + panelHeight * turns, panels, index };
+    left += stationWidth + 14;
+    return station;
   });
-  const marker = svgNode("circle", { r: 6.5, fill: "#286653", stroke: C.paper, "stroke-width": 2 });
-  svg.append(marker);
-  overview.geometry = { points, marker, bypass: svg.querySelector("[data-g3p-bypass]") };
-  overview.plotStages = data.stages.map((stage, index) => buildStage(stage, index, points[index], cumulative[index], mobile, data));
-  for (const { button } of overview.plotStages) button.classList.toggle("overview-dim", Boolean(familyDimmed(button.dataset.family)));
-  plot.replaceChildren(svg,
-    ...overview.plotStages.flatMap(({ button, tracer }) => [button, tracer]),
-    ...overview.stepButtons.flatMap(({ button, badge }) => badge ? [button, badge] : [button]));
-  renderOverviewTrace();
+  mapUI["overview-track"].style.width = left + "px";
+  mapUI["overview-track"].style.setProperty("--overview-screen", width + "px");
+  mapUI["overview-stations"].replaceChildren(...stations.map((station, index) => {
+    const bar = node("div", undefined, "overview-station");
+    bar.style.cssText = `left:${station.left + 5}px;top:${station.top + 5}px;width:${station.width - 10}px`;
+    const button = node("button", `${index + 1}. ${station.step.enzyme}`);
+    button.type = "button";
+    button.title = `Open reaction · ${signed(station.step.delta * station.panels.length)} kJ/mol glucose`;
+    button.addEventListener("click", () => openOverviewReaction(index));
+    bar.append(button);
+    const reaction = data.reactions[index];
+    if (reaction.carriers) bar.append(makeCarrierBadge(reaction.carriers, reaction.turns, data));
+    else if (reaction.turns === 2) bar.append(node("span", "×2", "station-count"));
+    return bar;
+  }));
+  const source = mode === "biochemical" ? state.data.sources[0] : steps[0].energySource;
+  const sourceLink = mapUI["overview-source"];
+  sourceLink.href = source[1];
+  sourceLink.textContent = mode === "red-cell" ? "Red-cell ΔG estimates" : mode === "chemical" ? "Chemical standard" : "Biochemical standard";
+  sourceLink.title = source[0];
+  const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations, height)]));
+  overview.layout = { stations, width, height, motions };
+  drawCascade();
   syncOverview();
 }
 
-function syncOverview() {
-  const data = mapData();
-  if (!overview.open || !overview.geometry || !data) return;
-  const { points, marker } = overview.geometry;
-  const from = points[state.index];
-  const to = points[state.index + 1];
-  marker.setAttribute("cx", lerp(from.x, to.x, state.progress));
-  marker.setAttribute("cy", lerp(from.y, to.y, state.progress));
-  for (const [index, { button }] of overview.stepButtons.entries()) {
-    if (index === state.index) button.setAttribute("aria-current", "step");
-    else button.removeAttribute("aria-current");
+function sceneWithAtoms(scene, keep) {
+  const positions = new Map([...scene.positions].filter(([id]) => keep(id)));
+  const bonds = scene.bonds.filter(({ a, b }) => positions.has(a) && positions.has(b));
+  const specs = sceneGlyphs(scene, "shapes") ?? stableFragments(scene.step);
+  const glyphs = [];
+  const assigned = new Set();
+  for (const spec of specs) {
+    const members = spec.members.filter(id => positions.has(id));
+    if (!members.length || !spec.center.every(id => positions.has(id))) continue;
+    const collapsedRings = spec.collapsedRings?.filter(ring => ring.atoms.every(id => positions.has(id)));
+    glyphs.push({ ...spec, members, collapsedRings, trace: spec.trace?.filter(id => positions.has(id)) });
+    members.forEach(id => assigned.add(id));
   }
-  const completed = state.index + Number(state.progress >= 1);
+  for (const [id, atom] of positions) {
+    if (assigned.has(id)) continue;
+    glyphs.push({ members: [id], center: [id], shape: "circle", element: atom.element,
+      size: (atoms[atom.element] ?? atoms.C)[1], label: atom.element });
+  }
+  const step = scene.step.protein && !positions.has(scene.step.protein.anchor)
+    ? { ...scene.step, protein: undefined } : scene.step;
+  return { ...scene, step, positions, bonds, glyphs, labels: [] };
+}
+
+function carbonMap(index, lane) {
+  const maps = mapData()?.reactions[index]?.carbonMaps;
+  return maps?.[maps.length > 1 ? lane : 0];
+}
+
+function drawCascadeMolecule(scene, mapping, opacity = 1, withLabels = false) {
+  if (!scene.positions.size || opacity <= .002) return;
+  const view = mapUI["overview-view"].value;
+  const count = atomHitAreas.length;
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  moleculeRenderers[view](scene);
+  if (opacity >= .35) drawCarbonTrace(scene, view, mapping);
+  if (withLabels) drawSceneLabels(scene, view);
+  ctx.restore();
+  if (opacity < .3) atomHitAreas.length = count;
+  else for (let i = count; i < atomHitAreas.length; i += 1) {
+    atomHitAreas[i].origin = mapping?.[atomHitAreas[i].id];
+  }
+}
+
+function drawStation(station, lane, time) {
+  const { step, index } = station;
+  const { panel, incoming, incomingIds, departures } = station.panels[lane];
+  const reaction = overview.timeline.reactions[index];
+  const progress = time < reaction.start ? 0 : progressAtTime(reaction.plan, (time - reaction.start) * reaction.rate);
+  const arrived = !incoming || time >= incoming.window.end;
+  const outgoing = new Set(departures.filter(move => time >= move.window.start).flatMap(move => move.outgoing));
+  const active = arrived && !outgoing.size;
+  const scene = sampleReactionScene(step, panel, progress);
+  const mapping = carbonMap(index, lane);
+  if (step.protein) drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale, true);
+  if (!arrived && mapUI["overview-ghosts"].checked) {
+    const docking = Math.max(0, (time - incoming.window.start) / (incoming.window.end - incoming.window.start));
+    drawCascadeMolecule(sceneWithAtoms(scene, id => incomingIds.has(id)), {}, .22 * (1 - ease(docking)));
+  }
+  const visible = active ? scene : sceneWithAtoms(scene, id => (arrived || !incomingIds.has(id)) && !outgoing.has(id));
+  const selectedFamily = mapUI["highlight-family"].value;
+  const family = mapData().metabolites[mapData().stages[index][lane]?.metabolite]?.family;
+  if (selectedFamily && active && progress === 0 && family !== selectedFamily) {
+    drawCascadeMolecule(sceneWithAtoms(visible, id => incomingIds.has(id)), mapping, .38);
+    drawCascadeMolecule(sceneWithAtoms(visible, id => !incomingIds.has(id)), mapping);
+  } else {
+    drawCascadeMolecule(visible, mapping, 1, active && time >= reaction.start);
+  }
+}
+
+function moveEndpoints(move, stations) {
+  const source = stations[move.from];
+  const destination = stations[move.to];
+  const before = sceneWithAtoms(sampleReactionScene(source.step, source.panels[source.panels.length === 1 ? 0 : move.lane].panel, 1),
+    id => move.outgoing.includes(id));
+  const after = sceneWithAtoms(sampleReactionScene(destination.step, destination.panels[move.lane].panel, 0),
+    id => move.incoming.includes(id));
+  return { before, after };
+}
+
+function centerOf(points) {
+  return { x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+    y: points.reduce((sum, p) => sum + p.y, 0) / points.length };
+}
+
+function rotated(x, y, angle) {
+  return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
+}
+
+function prepareHandoff(move, stations, height) {
+  const { before, after } = moveEndpoints(move, stations);
+  const start = centerOf(move.atoms.map(([a]) => before.positions.get(a)));
+  const end = centerOf(move.atoms.map(([, b]) => after.positions.get(b)));
+  let dotProduct = 0, crossProduct = 0;
+  for (const [a, b] of move.atoms) {
+    const from = before.positions.get(a), to = after.positions.get(b);
+    const sx = from.x - start.x, sy = from.y - start.y, ex = to.x - end.x, ey = to.y - end.y;
+    dotProduct += sx * ex + sy * ey;
+    crossProduct += sx * ey - sy * ex;
+  }
+  const angle = Math.atan2(crossProduct, dotProduct);
+  const obstacles = [];
+  for (let index = move.from; index <= move.to; index += 1) {
+    const station = stations[index];
+    for (const slot of station.panels) {
+      const outgoing = slot.departures.flatMap(transfer => transfer.outgoing);
+      const ending = index === move.from;
+      const scene = sampleReactionScene(station.step, slot.panel, ending ? 1 : 0);
+      for (const [id, atom] of scene.positions) {
+        if (ending ? outgoing.includes(id) : slot.incomingIds.has(id)) continue;
+        obstacles.push({ ...atom, radius: (atoms[atom.element] ?? atoms.C)[1] * scene.scale });
+      }
+    }
+  }
+  const preferred = move.to > move.from + 1 ? -Math.min(100, height * .15) : 0;
+  const spacing = Math.min(44, height * .085);
+  const candidates = [preferred, preferred - spacing, preferred + spacing, preferred - 2 * spacing, preferred + 2 * spacing];
+  // Compare a few smooth paths against the enzyme and cofactors left in the neighboring stations.
+  const motion = { before, after, start, end, angle, bend: preferred };
+  let best = Infinity;
+  for (const bend of candidates) {
+    motion.bend = bend;
+    let cost = Math.abs(bend - preferred) / 12;
+    for (let sample = 2; sample <= 8; sample += 1) {
+      const t = sample / 10;
+      const center = handoffCenter(motion, t);
+      for (const [a, b] of move.atoms) {
+        const from = before.positions.get(a), to = after.positions.get(b);
+        const point = handoffAtom(from, to, motion, center, t);
+        const margin = 19 + Math.max(0, 19 - point.y, point.y - height + 34);
+        cost += (margin - 19) ** 2;
+        for (const obstacle of obstacles) {
+          const radius = obstacle.radius + (atoms[from.element] ?? atoms.C)[1] * lerp(before.scale, after.scale, t) + 6;
+          const dx = Math.abs(point.x - obstacle.x), dy = Math.abs(point.y - obstacle.y);
+          if (dx < radius && dy < radius) cost += Math.max(0, radius - Math.hypot(dx, dy)) ** 2 / 100;
+        }
+      }
+    }
+    if (cost < best) { best = cost; motion.bestBend = bend; }
+  }
+  return { ...motion, bend: motion.bestBend };
+}
+
+function handoffCenter({ start, end, bend }, t) {
+  return { x: lerp(start.x, end.x, t), y: lerp(start.y, end.y, t) + Math.sin(Math.PI * t) ** 2 * bend };
+}
+
+function handoffAtom(from, to, { start, end, angle }, center, t) {
+  const target = rotated(to.x - end.x, to.y - end.y, -angle);
+  const point = rotated(lerp(from.x - start.x, target.x, t), lerp(from.y - start.y, target.y, t), angle * t);
+  return { x: center.x + point.x, y: center.y + point.y };
+}
+
+function sampleHandoff(move, ratio) {
+  const motion = overview.layout.motions.get(move);
+  const { before, after, start, end, angle } = motion;
+  const t = ease(ratio);
+  const center = handoffCenter(motion, t);
+  const scale = lerp(before.scale, after.scale, t);
+  const transformedBefore = new Map();
+  const transformedAfter = new Map();
+  for (const [a, b] of move.atoms) {
+    const from = before.positions.get(a), to = after.positions.get(b);
+    const { x, y } = handoffAtom(from, to, motion, center, t);
+    transformedBefore.set(a, { ...from, x, y });
+    transformedAfter.set(b, { ...to, x, y });
+  }
+  // Explicit hydrogens can be drawn in only one scene. Keep each attached to its mapped neighbor.
+  function addImplicitHydrogens(scene, positions, midpoint, localAngle) {
+    for (const [id, atom] of scene.positions) {
+      if (positions.has(id)) continue;
+      const connection = scene.bonds.find(bond => bond.a === id || bond.b === id);
+      const neighbor = connection && (connection.a === id ? connection.b : connection.a);
+      const point = positions.get(neighbor) ?? center;
+      const reference = scene.positions.get(neighbor) ?? midpoint;
+      const offset = rotated((atom.x - reference.x) * scale / scene.scale, (atom.y - reference.y) * scale / scene.scale, localAngle);
+      positions.set(id, { ...atom, x: point.x + offset.x, y: point.y + offset.y });
+    }
+    return { ...scene, scale, positions };
+  }
+  return {
+    center,
+    from: addImplicitHydrogens(before, transformedBefore, start, angle * t),
+    to: addImplicitHydrogens(after, transformedAfter, end, angle * (t - 1)),
+  };
+}
+
+function drawHandoff(move, clip, left, right) {
+  const ratio = (overview.time - clip.start) / (clip.end - clip.start);
+  const { from, to, center } = sampleHandoff(move, ratio);
+  if (center.x < left - 160 || center.x > right + 160) return;
+  const fade = intervalProgress(ratio, .36, .64);
+  const metabolite = mapData().metabolites[move.metabolite];
+  const selected = mapUI["highlight-family"].value;
+  const alpha = selected && selected !== metabolite.family ? .38 : 1;
+  drawCascadeMolecule(from, carbonMap(move.from, move.lane), (1 - fade) * alpha);
+  drawCascadeMolecule(to, carbonMap(move.to, move.lane), fade * alpha);
+  const visible = fade < .5 ? from : to;
+  const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
+  label(metabolite.label, center.x, bottom + Math.max(15, 13 * visible.scale), C.text, Math.max(11, 12 * visible.scale), "center", 650);
+}
+
+function drawCascade() {
+  if (!overview.open || !overview.layout) return;
+  const { stations, width, height } = overview.layout;
+  const pixel = window.devicePixelRatio || 1;
+  if (surface.width !== Math.round(width * pixel) || surface.height !== Math.round(height * pixel)) {
+    surface.width = Math.round(width * pixel);
+    surface.height = Math.round(height * pixel);
+  }
+  const left = scroller.scrollLeft;
+  const right = left + width;
+  const { index, clip } = pathwayPosition();
+  const previousContext = ctx;
+  const previousHits = atomHitAreas;
+  ctx = overviewContext;
+  atomHitAreas = [];
+  ctx.setTransform(pixel, 0, 0, pixel, -left * pixel, 0);
+  ctx.clearRect(left, 0, width, height);
+  try {
+    for (const station of stations) {
+      if (station.left > right || station.left + station.width < left) continue;
+      const { left: x, top, width: w, height: h } = station;
+      ctx.beginPath();
+      ctx.roundRect(x, top, w, h, 9);
+      ctx.fillStyle = C.paper;
+      ctx.fill();
+      ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      for (const [lane, { panel }] of station.panels.entries()) {
+        if (lane) line(x + 18, panel.top, x + w - 18, panel.top, C.grid, 1);
+        drawStation(station, lane, overview.time);
+      }
+    }
+    for (const move of clip.moves ?? []) drawHandoff(move, clip, left, right);
+  } finally {
+    overview.hits = atomHitAreas;
+    atomHitAreas = previousHits;
+    ctx = previousContext;
+  }
+}
+
+function moveCamera(immediate) {
+  if (!overview.layout || !mapUI["overview-follow"].checked) return;
+  const { stations, width } = overview.layout;
+  const { index, clip, progress } = pathwayPosition();
+  const station = stations[index];
+  let focus;
+  if (clip.moves) {
+    // Follow DHAP at the split by default. The direct G3P takes the bypass ahead of it.
+    const followed = clip.moves.find(move => Object.values(carbonMap(move.to, move.lane)).includes(overview.pin)) ?? clip.moves[0];
+    const ratio = (overview.time - clip.start) / (clip.end - clip.start);
+    focus = handoffCenter(overview.layout.motions.get(followed), ease(ratio)).x;
+  } else {
+    const lane = station.panels.length === 2 && overview.pin && overview.pin <= 3 ? 1 : 0;
+    const scene = sampleReactionScene(station.step, station.panels[lane].panel, progress);
+    const carbonX = centerOf(Object.keys(carbonMap(index, lane)).map(id => scene.positions.get(id))).x;
+    focus = lerp(carbonX, station.left + station.width * .5, Math.min(.64, width / station.width * .42));
+  }
+  const target = Math.max(0, Math.min(scroller.scrollWidth - width, focus - width * .47));
+  scroller.scrollLeft = immediate ? target : lerp(scroller.scrollLeft, target, .2);
+}
+
+function syncOverview() {
+  if (!overview.open || !overview.timeline || !overview.layout) return;
+  const { index, clip } = pathwayPosition();
+  const data = mapData();
+  const name = state.data.steps[index].enzyme;
+  const stage = clip.moves ? `Handoff · ${clip.moves.map(move => data.metabolites[move.metabolite].label)
+    .filter((label, i, labels) => labels.indexOf(label) === i).join(" + ")}` : `${index + 1}. ${name}`;
+  if (mapUI["overview-stage"].textContent !== stage) mapUI["overview-stage"].textContent = stage;
+  const position = mapUI["overview-progress"];
+  position.value = Math.round(overview.time / overview.timeline.duration * Number(position.max));
+  position.setAttribute("aria-valuetext", stage);
+  const completed = overview.timeline.reactions.filter(reaction => overview.time >= reaction.end).length;
   let spent = 0, made = 0, nadh = 0;
-  for (const { carriers, turns } of data.reactions.slice(0, onPhone() ? data.reactions.length : completed)) {
+  for (const { carriers, turns } of data.reactions.slice(0, completed)) {
     if (carriers?.[0] === "atp") spent += turns;
     if (carriers?.[1] === "atp") made += turns;
     if (carriers?.[1] === "nadh") nadh += turns;
   }
-  const net = made - spent;
-  const atpReading = `ATP ${spent} spent · ${made} made · ${signed(net, 0)} net`;
-  const nadhReading = `NADH ${nadh} made`;
-  if (mapUI["overview-atp"].textContent !== atpReading) mapUI["overview-atp"].textContent = atpReading;
-  if (mapUI["overview-nadh"].textContent !== nadhReading) mapUI["overview-nadh"].textContent = nadhReading;
-  const step = current();
-  const title = `${state.index + 1}. ${step.enzyme}`;
-  if (mapUI["overview-preview-title"].textContent !== title) mapUI["overview-preview-title"].textContent = title;
-}
-
-function inspectStage(index) {
-  stopOverview();
-  overview.pickedStage = index;
-  const lastStage = mapData().stages.length - 1;
-  selectStep(Math.min(index, lastStage - 1));
-  if (index === lastStage) seekProgress(1);
-  for (const [i, { button }] of overview.plotStages.entries()) button.toggleAttribute("data-inspected", i === index);
-  renderTraceSites();
-  if (onPhone()) mapUI["trace-sites"].scrollIntoView({ block: "nearest" });
-}
-
-function renderTraceSites() {
-  const group = mapUI["trace-sites"];
-  const data = mapData();
-  const stage = data?.stages[overview.pickedStage];
-  group.hidden = !stage;
-  group.replaceChildren();
-  if (!stage) return;
-  for (const [copy, occurrence] of stage.entries()) {
-    const { name, label } = data.metabolites[occurrence.metabolite];
-    group.append(node("span", label + (stage[0].metabolite === stage[1]?.metabolite ? ` ${copy + 1}` : "")));
-    for (const [index, origin] of occurrence.origins.entries()) {
-      const button = node("button", `C${index + 1}`, "button");
-      button.type = "button";
-      button.dataset.origin = origin;
-      button.title = `${name} C${index + 1} · from glucose C${origin}`;
-      button.setAttribute("aria-label", button.title);
-      button.setAttribute("aria-pressed", origin === overview.pin);
-      button.addEventListener("pointerenter", event => { if (event.pointerType !== "touch") previewCarbon(origin); });
-      button.addEventListener("pointerleave", () => previewCarbon(null));
-      button.addEventListener("focus", () => previewCarbon(origin));
-      button.addEventListener("blur", () => previewCarbon(null));
-      button.addEventListener("click", () => pinCarbon(overview.pin === origin ? null : origin));
-      group.append(button);
+  const atp = `ATP ${spent} spent · ${made} made · ${signed(made - spent, 0)} net`;
+  const nad = `NADH ${nadh} made`;
+  if (mapUI["overview-atp"].textContent !== atp) mapUI["overview-atp"].textContent = atp;
+  if (mapUI["overview-nadh"].textContent !== nad) mapUI["overview-nadh"].textContent = nad;
+  for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
+    const button = mapUI["overview-stations"].children[i].querySelector("button");
+    for (const element of [marker, button]) {
+      if (i === index) element.setAttribute("aria-current", "step");
+      else element.removeAttribute("aria-current");
     }
   }
+}
+
+function seekOverview(time) {
+  overview.time = Math.max(0, Math.min(time, overview.timeline.duration));
+  moveCamera(true);
+  drawCascade();
+  syncOverview();
+}
+
+function stopOverview() {
+  if (overview.animation !== null) cancelAnimationFrame(overview.animation);
+  overview.animation = null;
+  mapUI["overview-play"].textContent = "Play pathway";
+}
+
+function playOverview(now) {
+  overview.time = Math.min(overview.timeline.duration, overview.elapsedAtStart + now - overview.started);
+  moveCamera(false);
+  drawCascade();
+  syncOverview();
+  if (overview.time >= overview.timeline.duration) { stopOverview(); return; }
+  overview.animation = requestAnimationFrame(playOverview);
+}
+
+function openOverviewReaction(index) {
+  showOverview(false, index);
+  ui.enzyme.setAttribute("tabindex", "-1");
+  ui.enzyme.focus();
 }
 
 function currentCarbonMap() {
   const maps = mapData()?.reactions[state.index]?.carbonMaps;
   if (!maps) return undefined;
-  if (maps.length === 1) return maps[0];
   const origin = overview.pin ?? activeCarbon();
-  return origin && Object.values(maps[1]).includes(origin) ? maps[1] : maps[0];
+  return maps.length === 2 && origin && Object.values(maps[1]).includes(origin) ? maps[1] : maps[0];
 }
 
 function carbonOrigin(id) {
   return id ? currentCarbonMap()?.[id] ?? null : null;
 }
 
-function renderOverviewTrace() {
+function drawCarbonTrace(scene, view, mapping = currentCarbonMap()) {
   const origin = activeCarbon();
-  if (overview.geometry) {
-    overview.geometry.bypass.setAttribute("stroke", origin >= 4 ? "#8659a4" : "#949287");
-    overview.geometry.bypass.setAttribute("stroke-width", origin >= 4 ? "2.5" : "1.6");
-  }
-  for (const { stage, tracer, button } of overview.plotStages) {
-    const match = stage.find(copy => copy.origins.includes(origin));
-    tracer.hidden = !match;
-    if (!match) continue;
-    const local = match.origins.indexOf(origin) + 1;
-    const different = stage[1] && stage[0].metabolite !== stage[1].metabolite;
-    const name = mapData().metabolites[match.metabolite].label;
-    tracer.textContent = (different ? `${name} ` : "") + `C${local}` + (stage.length === 2 && !different ? " · 1/2" : "");
-    tracer.title = `${name} C${local} from glucose C${origin}`;
-    button.classList.remove("overview-dim");
-  }
-  for (const { tracer, button } of overview.plotStages) {
-    if (tracer.hidden) button.classList.toggle("overview-dim", Boolean(familyDimmed(button.dataset.family)));
-  }
-}
-
-function updateTrace() {
-  mapUI["trace-atom"].value = overview.pin ?? "";
-  const origin = overview.pin;
-  const end = mapData()?.stages.at(-1).find(copy => copy.origins.includes(origin));
-  mapUI["trace-note"].textContent = end ? `Glucose C${origin} ends at C${end.origins.indexOf(origin) + 1} of one pyruvate.` : "";
-  for (const button of mapUI["trace-sites"].querySelectorAll("[data-origin]")) {
-    button.setAttribute("aria-pressed", Number(button.dataset.origin) === origin);
-  }
-  renderOverviewTrace();
-}
-
-function pinCarbon(origin) {
-  overview.pin = origin;
-  overview.hover = null;
-  updateTrace();
-  draw();
-}
-
-function previewCarbon(origin) {
-  if (origin === overview.hover) return;
-  overview.hover = origin;
-  renderOverviewTrace();
-  draw();
-}
-
-function drawCarbonTrace(scene, view) {
-  const origin = activeCarbon();
-  if (!origin) return;
-  const id = Object.entries(currentCarbonMap() ?? {}).find(([, carbon]) => carbon === origin)?.[0];
+  if (!origin || !mapping) return;
+  const id = Object.entries(mapping).find(([, carbon]) => carbon === origin)?.[0];
   const atom = scene.positions.get(id);
   if (!atom) return;
   const glyph = sceneGlyphs(scene, view)?.find(spec => spec.members.includes(id));
@@ -357,55 +537,96 @@ function drawCarbonTrace(scene, view) {
   dot(atom.x, atom.y, radius, "#a977c515", "#9c69bd");
 }
 
-function openOverviewReaction(index) {
-  if (state.index !== index) selectStep(index);
-  showOverview(false);
-  ui.enzyme.setAttribute("tabindex", "-1");
-  ui.enzyme.focus();
+function updateTrace() {
+  mapUI["trace-atom"].value = overview.pin ?? "";
+  const origin = overview.pin;
+  const end = mapData()?.stages.at(-1).find(copy => copy.origins.includes(origin));
+  mapUI["trace-note"].textContent = end ? `Glucose C${origin} → pyruvate C${end.origins.indexOf(origin) + 1} in one copy` : "";
 }
 
-function stopOverview() {
-  if (overview.playing !== null) cancelAnimationFrame(overview.playing);
-  overview.playing = null;
-  overview.started = null;
-  overview.plan = null;
-  mapUI["overview-play"].textContent = "Play pathway";
+function pinCarbon(origin) {
+  overview.pin = origin;
+  overview.hover = null;
+  updateTrace();
+  if (overview.open) drawCascade();
+  else draw();
 }
 
-function playOverviewFrame(now) {
-  overview.started ??= now;
-  overview.plan ??= makePlaybackPlan(current().frames, "keyframes");
-  const elapsed = now - overview.started;
-  const time = Math.min(overview.plan.duration, elapsed * 2.8);
-  state.progress = progressAtTime(overview.plan, time);
-  syncDisplay();
-  if (time >= overview.plan.duration && elapsed >= overview.plan.duration / 2.8 + 320) {
-    if (state.index === state.data.steps.length - 1) { stopOverview(); return; }
-    selectStep(state.index + 1);
-    overview.started = now;
-    overview.plan = null;
+function previewCarbon(origin) {
+  if (origin === overview.hover) return;
+  overview.hover = origin;
+  if (overview.open) drawCascade();
+  else draw();
+}
+
+function cascadeHit(event) {
+  const bounds = surface.getBoundingClientRect();
+  const x = event.clientX - bounds.left + scroller.scrollLeft;
+  const y = event.clientY - bounds.top;
+  return overview.hits.findLast(hit => Math.hypot(x - hit.x, y - hit.y) <= hit.r + 3);
+}
+
+surface.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") return;
+  const hit = cascadeHit(event);
+  const tip = mapUI["overview-tooltip"];
+  tip.hidden = !hit;
+  if (hit) {
+    tip.textContent = hit.description + (hit.origin ? ` · from glucose C${hit.origin}` : "");
+    tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, event.clientX + 10)) + "px";
+    tip.style.top = Math.max(4, event.clientY - tip.offsetHeight - 6) + "px";
   }
-  overview.playing = requestAnimationFrame(playOverviewFrame);
-}
-
-mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.open));
-mapUI["overview-inspect"].addEventListener("click", () => openOverviewReaction(state.index));
-mapUI["overview-play"].addEventListener("click", () => {
-  if (overview.playing !== null) { stopOverview(); return; }
-  pause();
-  if (state.progress >= 1) selectStep((state.index + 1) % state.data.steps.length);
-  const offset = timeAtProgress(makePlaybackPlan(current().frames, "keyframes"), state.progress);
-  overview.started = performance.now() - offset / 2.8;
-  mapUI["overview-play"].textContent = "Pause pathway";
-  overview.playing = requestAnimationFrame(playOverviewFrame);
+  previewCarbon(hit?.origin ?? null);
 });
-mapUI["overview-restart"].addEventListener("click", () => { stopOverview(); selectStep(0); });
+surface.addEventListener("pointerleave", () => { mapUI["overview-tooltip"].hidden = true; previewCarbon(null); });
+surface.addEventListener("click", event => {
+  const origin = cascadeHit(event)?.origin;
+  if (origin) pinCarbon(origin === overview.pin ? null : origin);
+});
+mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.open));
+mapUI["overview-play"].addEventListener("click", () => {
+  if (overview.animation !== null) { stopOverview(); return; }
+  if (overview.time >= overview.timeline.duration) seekOverview(0);
+  overview.elapsedAtStart = overview.time;
+  overview.started = performance.now();
+  mapUI["overview-play"].textContent = "Pause pathway";
+  overview.animation = requestAnimationFrame(playOverview);
+});
+mapUI["overview-restart"].addEventListener("click", () => { stopOverview(); seekOverview(0); scroller.scrollLeft = 0; });
+mapUI["overview-progress"].addEventListener("input", event => {
+  stopOverview();
+  seekOverview(Number(event.target.value) / Number(event.target.max) * overview.timeline.duration);
+});
+ui["playback-mode"].addEventListener("change", () => {
+  if (!overview.timeline) return;
+  const { index, progress, clip } = pathwayPosition();
+  const transfer = clip.moves ? (overview.time - clip.start) / (clip.end - clip.start) : null;
+  stopOverview();
+  buildCascadeTimeline();
+  const reaction = overview.timeline.reactions[index];
+  if (transfer === null) seekOverview(reaction.start + timeAtProgress(reaction.plan, progress) / reaction.rate);
+  else {
+    const handoff = overview.timeline.segments.find(segment => segment.index === index && segment.moves);
+    seekOverview(lerp(handoff.start, handoff.end, transfer));
+  }
+});
 mapUI["trace-atom"].addEventListener("change", event => pinCarbon(Number(event.target.value) || null));
 for (const id of ["highlight-carriers", "highlight-family"]) mapUI[id].addEventListener("change", layoutOverview);
-for (const id of ["play", "prev", "next", "scrub", "pathway-open"]) {
-  ui[id].addEventListener(id === "scrub" ? "input" : "click", stopOverview);
-}
+for (const id of ["overview-view", "overview-ghosts"]) mapUI[id].addEventListener("change", drawCascade);
+mapUI["overview-follow"].addEventListener("change", () => { moveCamera(true); drawCascade(); });
+scroller.addEventListener("scroll", () => {
+  mapUI["overview-tooltip"].hidden = true;
+  if (overview.redraw === null && overview.animation === null) overview.redraw = requestAnimationFrame(() => {
+    overview.redraw = null;
+    drawCascade();
+  });
+}, { passive: true });
+scroller.addEventListener("wheel", event => {
+  if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+  scroller.scrollLeft += event.deltaY;
+  event.preventDefault();
+}, { passive: false });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinCarbon(null);
 });
-new ResizeObserver(layoutOverview).observe(mapUI["overview-plot"]);
+new ResizeObserver(layoutOverview).observe(scroller);
