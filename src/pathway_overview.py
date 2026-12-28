@@ -111,19 +111,29 @@ def overview_data(steps):
                for stage in STAGES)
     reactions = []
     for index, step in enumerate(steps):
-        tracks = ((GLUCOSE_CARBONS,) if index < 4 else (DHAP_CARBONS,) if index == 4
-                  else (DIRECT_CARBONS, DHAP_CARBONS))
-        atom_maps = [{f"sc{site}": origin for site, origin in enumerate(track, 1)} for track in tracks]
-        for atom_map in atom_maps:
-            for frame in step["frames"]:
-                assert all(frame["atoms"][atom][0] == "C" for atom in atom_map)
-        reactions.append({"label": ACRONYMS[index], "turns": len(tracks), "carriers": CARRIERS.get(step["id"]),
-                          "carbonMaps": atom_maps})
+        reactions.append({"label": ACRONYMS[index], "turns": 1 if index < 5 else 2,
+                          "carriers": CARRIERS.get(step["id"])})
+    moves = handoffs(steps)
+    provenance = [[{atom: f"{i}/{lane}/{atom}" for atom in step["frames"][0]["atoms"]}
+                   for lane in range(reaction["turns"])]
+                  for i, (step, reaction) in enumerate(zip(steps, reactions))]
+    for move in sorted(moves, key=lambda move: move["from"]):
+        source = provenance[move["from"]]
+        before = source[move["lane"] if len(source) > 1 else 0]
+        after = provenance[move["to"]][move["lane"]]
+        after.update({to: before[atom] for atom, to in move["atoms"]})
+    for reaction, tracks in zip(reactions, provenance):
+        reaction["atomOrigins"] = tracks
+    for index, tracks in enumerate(provenance):
+        expected = ((GLUCOSE_CARBONS,) if index < 4 else (DHAP_CARBONS,) if index == 4
+                    else (DIRECT_CARBONS, DHAP_CARBONS))
+        for track, carbons in zip(tracks, expected, strict=True):
+            assert all(track[f"sc{site}"] == f"0/0/sc{origin}" for site, origin in enumerate(carbons, 1))
     return {
         "metabolites": {id_: {"label": label, "name": name, "family": family}
                         for id_, (label, name, family) in METABOLITES.items()},
         "stages": [[{"metabolite": metabolite, "origins": origins} for metabolite, origins in stage] for stage in STAGES],
         "reactions": reactions,
-        "handoffs": handoffs(steps),
+        "handoffs": moves,
         "substrate": component(steps[0]["frames"][0], "sc1"),
     }

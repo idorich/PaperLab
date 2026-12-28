@@ -7,9 +7,7 @@
     padding: 8px clamp(12px, 2vw, 30px); background: var(--surface); font-size: 13px;
   }
   .overview-toolbar { border-bottom: 1px solid var(--line); }
-  .overview-select { display: flex; align-items: center; gap: 6px; font-weight: 650; }
-  .overview-select select { padding: 3px 6px; color: var(--text); background: var(--surface);
-    border: 1px solid var(--line); border-radius: 6px; font-weight: 500; }
+  .overview-axis-note { font-size: 12px; color: var(--muted); }
   .overview-meter { display: flex; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
   .overview-meter span { border-radius: 5px; padding: 3px 7px; background: #f1ece1; }
   .overview-source { margin-left: auto; font-size: 12px; color: var(--muted); text-underline-offset: 3px; }
@@ -25,7 +23,8 @@
     background: transparent; font-size: 14px; line-height: 1.2; font-weight: 650; text-align: left; pointer-events: auto; }
   .overview-station button:hover { border-color: var(--line); background: var(--surface); }
   .overview-station button[aria-current="step"] { color: var(--mint); background: #e6eee8; border-color: #c3d5c9; }
-  .overview-station .station-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .overview-station .station-count { color: var(--mint); background: #e7eee5; padding: 1px 6px;
+    border-radius: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .overview-carrier { display: flex; align-items: center; gap: 3px; white-space: nowrap;
     font-size: 11px; font-weight: 690; color: var(--muted); }
   .carrier-token { padding: 1px 4px; border-radius: 4px; background: #f0eee7; }
@@ -46,7 +45,6 @@
   .trace-note { color: #633e84; font-size: 12px; }
   @media (max-width: 750px) {
     .overview-toolbar, .overview-transport { padding-block: 6px; gap: 6px 8px; }
-    .overview-select { font-size: 12px; }
     .overview-toolbar .overview-source { font-size: 11px; }
     .overview-timeline { order: 3; flex: 1 0 100%; }
     .overview-stage { flex: 1 1 108px; }

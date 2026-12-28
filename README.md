@@ -10,6 +10,6 @@ Keep drafts on a local working branch. GitHub Pages publishes from `main` in the
 
 ## Overview data
 
-The reaction stations descend according to cumulative reaction free energy per mole of starting glucose. The overview uses one horizontally scrollable canvas and defaults to a consistent [approximate erythrocyte profile](https://www.rose-hulman.edu/~brandt/Chem330/Glycolysis_handout.pdf#page=14).
+The reaction stations share one vertical scale for cumulative net reaction free energy per mole of starting glucose. The carbon backbone defines the drawn reference height. An intermediate keeps that reference height during each same-compartment handoff. The default cellular profile uses human erythrocyte data for hexokinase and [mouse iBMK estimates](https://doi.org/10.1038/nchembio.2077) for steps 2–10. The individual reaction titles identify the source context. Standard conditions and an approximate red-cell profile are also available.
 
-Handoffs in `src/pathway_overview.py` map the heavy atoms of each intermediate from its product pose to its next substrate pose. The two triose copies run through separate lanes in the payoff phase. The direct G3P reaches GAPDH while DHAP is converted in its own station. Carbon tracing follows both branches using their original glucose positions.
+Handoffs in `src/pathway_overview.py` map the heavy atoms of each intermediate from product to substrate. Direct G3P can wait at GAPDH while DHAP is converted. The payoff shares one drawn pose and a ×2 badge, with distinct atom identities for the two copies. Hover or click an atom to trace its mapped appearances, including upcoming reactant previews.

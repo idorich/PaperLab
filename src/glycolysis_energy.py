@@ -65,9 +65,11 @@ def add_conditions(step):
         "source": (["Minakami and Yoshikawa · red-cell estimates, Table III", ERYTHROCYTE] if step_id == "hk"
                    else ["Park et al. · Table S4, iBMK cells", PARK + "#page=5"]),
     }
+    if step_id == "tpi":
+        cell["note"] += " GAP consumption by the next reaction keeps GAP low relative to DHAP, making this step slightly favorable."
     red_cell = {
         "delta": RED_CELL[step_id], "context": "Red-cell reference",
-        "note": "Approximate erythrocyte values from one published table. Small positive estimates occur near equilibrium.",
+        "note": "Approximate erythrocyte values from one published table. A positive estimate implies reverse net flux under those conditions, and near-zero estimates are sensitive to concentration measurements.",
         "source": ["Brandt · erythrocyte free-energy table", RED_CELL_SOURCE],
     }
     if "coupling" in step:

@@ -196,24 +196,10 @@
   </header>
   <section class="overview" id="overview" aria-labelledby="overview-title" hidden>
     <div class="overview-toolbar">
-      <label class="overview-select">Molecule view
-        <select id="overview-view">
-          <option value="shapes" selected>Molecule shapes</option>
-          <option value="balls">Ball and stick</option>
-          <option value="skeletal">Skeletal notation</option>
-        </select>
-      </label>
-      <label class="overview-select" for="trace-atom">Trace a carbon
-        <select id="trace-atom">
-          <option value="">Choose an atom</option>
-          <option value="1">Glucose C1</option><option value="2">Glucose C2</option>
-          <option value="3">Glucose C3</option><option value="4">Glucose C4</option>
-          <option value="5">Glucose C5</option><option value="6">Glucose C6</option>
-        </select>
-      </label>
       <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
         <span id="overview-atp"></span><span id="overview-nadh"></span>
       </div>
+      <span class="overview-axis-note" title="Height shows cumulative net Gibbs free-energy change per mole of starting glucose. Each handoff stays at the same level.">Height · net ΔG per glucose</span>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
     </div>
     <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
@@ -232,6 +218,7 @@
       </div>
       <span id="overview-stage" class="overview-stage"></span>
       <span class="trace-note" id="trace-note" aria-live="polite"></span>
+      <button class="button" id="clear-trace" type="button" hidden>Clear trace</button>
     </div>
   </section>
   <section class="explorer" aria-labelledby="enzyme">
@@ -297,8 +284,15 @@
       <legend>Pathway overview</legend>
       <div class="options">
         <label><input id="highlight-carriers" type="checkbox" checked> Highlight energy carriers</label>
-        <label><input id="overview-ghosts" type="checkbox"> Show ghost substrates</label>
         <label><input id="overview-follow" type="checkbox" checked> Follow the animation while playing</label>
+      </div>
+      <div class="select-options">
+        <label for="upcoming-reactants">Upcoming reactants</label>
+        <select id="upcoming-reactants">
+          <option value="none">No ghost</option>
+          <option value="ghost">Ghost</option>
+          <option value="opaque">Show all reactants</option>
+        </select>
       </div>
       <div class="select-options">
         <label for="highlight-family">Highlight a molecule family</label>
@@ -316,7 +310,8 @@
       <div class="select-options">
       <label for="molecule-view">Molecule view</label>
       <select id="molecule-view">
-        <option value="balls" selected>Ball and stick</option>
+        <option value="auto" selected>Automatic · use the view default</option>
+        <option value="balls">Ball and stick</option>
         <option value="skeletal">Skeletal notation</option>
         <option value="shapes">Molecule shapes</option>
       </select>
@@ -751,7 +746,7 @@ function showSources(sources) {
 function updateOptions() {
   const step = current();
   const mode = ui["molecule-view"];
-  const view = mode.selectedOptions[0].textContent;
+  const view = mode.querySelector(`[value="${moleculeView()}"]`).textContent;
   const hasGraph = ui.overall.checked && (finite(step.delta) || step.profile);
   const graphLabel = [
     finite(step.delta) ? "Gibbs free-energy endpoints" : "",
@@ -774,10 +769,10 @@ function updateOptions() {
     notes.push("The faint ranges span the start and end levels. Hollow marks show the start, and filled marks show the end. The gray marker shows the net change.");
   }
   if (step.frames) notes.push("Atom positions and sizes are schematic. The hydrogens participating in the illustrated transfers are teal.");
-  if (step.frames && mode.value === "skeletal") {
+  if (step.frames && moleculeView() === "skeletal") {
     notes.push("Carbon vertices and ordinary carbon-bound hydrogens are implied. The drawings show connectivity and selected charges. Stereochemistry is simplified.");
   }
-  if (step.frames && mode.value === "shapes") {
+  if (step.frames && moleculeView() === "shapes") {
     notes.push("Branched carbon backbones show oxygen as red tabs, including the oxygen that links carbon to phosphate. A departing oxygen can become a separate piece, as in water release. Solid rings connect directly to phosphate discs.");
     if (!shapeLayout(step.visuals)) notes.push("This scene uses its stable bonded fragments where a shape layout is unavailable.");
   }
@@ -1327,7 +1322,7 @@ function sampleReactionScene(step, panel, progress) {
     before, after, selected, ratio, frameIndex: step.frames.indexOf(selected) };
 }
 
-function drawSceneLabels(scene, view) {
+function drawSceneLabels(scene, view, coupledLabels = true) {
   const { step, panel, scale, offset, progress } = scene;
   const { left, width, baseline, proteinShift } = panel;
   const placed = [];
@@ -1341,7 +1336,7 @@ function drawSceneLabels(scene, view) {
   ctx.font = "650 " + size + "px system-ui, sans-serif";
   for (const [x, y, text, group] of scene.labels) {
     if (group !== "@protein" && printed.has(text)) continue;
-    const term = groupEnergy(step, group);
+    const term = coupledLabels ? groupEnergy(step, group) : 0;
     const caption = term ? (term < 0 ? "↓ " : "↑ ") + text : text;
     const half = ctx.measureText(caption).width / 2;
     const center = Math.max(left + half + 4, Math.min(left + width - half - 4, offset + x * scale));
@@ -1358,7 +1353,7 @@ function drawSceneLabels(scene, view) {
 /* MOLECULE RENDERERS */
 
 function drawScene(step, panel, plot, stacked) {
-  const view = ui["molecule-view"].value;
+  const view = moleculeView();
   const { left, width, baseline } = panel;
   const scene = sampleReactionScene(step, panel, state.progress);
   if (ui.ranges.checked) drawMoleculeRanges(step, panel, scene.offset);
@@ -1387,7 +1382,8 @@ function drawScene(step, panel, plot, stacked) {
     }
   }
   moleculeRenderers[view](scene);
-  drawCarbonTrace(scene, view);
+  registerTraceSites(scene, view, detailAtomTrack());
+  drawAtomTrace(scene, view, detailAtomTrack());
   drawSceneLabels(scene, view);
 }
 
@@ -1449,8 +1445,7 @@ function showAtomTooltip() {
   const tooltip = ui["atom-tooltip"];
   tooltip.hidden = !hit;
   if (!hit) return;
-  const origin = carbonOrigin(hit.id);
-  tooltip.textContent = hit.description + (origin && origin === overview.pin ? " · from glucose C" + origin : "");
+  tooltip.textContent = tracedTooltip(hit);
   tooltip.style.left = Math.max(4, Math.min(ui.canvas.clientWidth - tooltip.offsetWidth - 4,
     hit.x + hit.r + 7)) + "px";
   tooltip.style.top = Math.max(4, hit.y - tooltip.offsetHeight - 5) + "px";
@@ -1597,21 +1592,20 @@ ui.canvas.addEventListener("pointermove", event => {
   const bounds = ui.canvas.getBoundingClientRect();
   pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   showAtomTooltip();
-  previewCarbon(overview.open ? carbonOrigin(pointedAtom()?.id) : null);
+  previewAtom(pointedAtom()?.origin ?? null);
 });
 ui.canvas.addEventListener("pointerleave", () => {
   pointer = null;
   showAtomTooltip();
-  previewCarbon(null);
+  previewAtom(null);
 });
 ui.canvas.addEventListener("click", event => {
-  if (!overview.open && !overview.pin) return;
   const bounds = ui.canvas.getBoundingClientRect();
   pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-  const origin = carbonOrigin(pointedAtom()?.id);
-  if (origin) pinCarbon(origin === overview.pin ? null : origin);
+  const origin = pointedAtom()?.origin;
+  if (origin) pinAtom(origin === overview.pin ? null : origin);
 });
-for (const option of [ui.overall, ui.compare, ui["terms-toggle"], ui.ranges, ui["molecule-view"]]) {
+for (const option of [ui.overall, ui.compare, ui["terms-toggle"], ui.ranges]) {
   option.addEventListener("change", () => { updateOptions(); draw(); });
 }
 ui["energy-condition"].addEventListener("change", () => { updateEnergyDisplay(); draw(); layoutOverview(); });
@@ -1667,6 +1661,7 @@ document.addEventListener("keydown", event => {
     ui["frame-title"].focus();
   }
 });
+/* CASCADE SCENE */
 /* OVERVIEW SCRIPT */
 new ResizeObserver(draw).observe(ui.canvas.parentElement);
 validate(builtIn);

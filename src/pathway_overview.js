@@ -4,16 +4,24 @@ const overview = {
 };
 const mapUI = Object.fromEntries([
   "overview", "overview-title", "overview-toggle", "overview-play", "overview-restart",
-  "overview-atp", "overview-nadh", "overview-source", "overview-options", "overview-view",
+  "overview-atp", "overview-nadh", "overview-source", "overview-options",
   "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations",
-  "overview-progress", "overview-keyframes", "overview-stage", "overview-ghosts", "overview-follow",
-  "trace-atom", "trace-note", "highlight-carriers", "highlight-family",
+  "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
+  "trace-note", "clear-trace", "highlight-carriers", "highlight-family",
 ].map(id => [id, byId(id)]));
 const mapData = () => state.data === builtIn ? builtIn.overview : null;
-const activeCarbon = () => overview.hover ?? overview.pin;
+const activeAtom = () => overview.hover ?? overview.pin;
 const surface = mapUI["overview-canvas"];
 const scroller = mapUI["overview-scroll"];
 const overviewContext = surface.getContext("2d");
+const ghostLayer = document.createElement("canvas");
+const ghostContext = ghostLayer.getContext("2d");
+const overviewEnvelopes = new WeakMap();
+
+function moleculeView() {
+  const selected = ui["molecule-view"].value;
+  return selected === "auto" ? (overview.open ? "shapes" : "balls") : selected;
+}
 
 function configureOverview() {
   const available = Boolean(mapData());
@@ -27,11 +35,6 @@ function configureOverview() {
   updateTrace();
 }
 
-function overviewMode() {
-  const mode = ui["energy-condition"].value;
-  return mode === "cellular" ? "red-cell" : mode;
-}
-
 function showOverview(open, destination) {
   if (open && !mapData()) return;
   const position = overview.open && overview.timeline ? pathwayPosition() : null;
@@ -43,11 +46,6 @@ function showOverview(open, destination) {
   for (const id of ["overview", "overview-title"]) mapUI[id].hidden = !open;
   mapUI["overview-toggle"].textContent = open ? "Reaction view" : "Overview";
   mapUI["overview-toggle"].setAttribute("aria-expanded", open);
-  ui["energy-condition"].querySelector('[value="cellular"]').hidden = open;
-  if (open && ui["energy-condition"].value === "cellular") {
-    ui["energy-condition"].value = "red-cell";
-    updateEnergyDisplay();
-  }
   history.replaceState(null, "", open ? "#overview" : location.href.split("#")[0]);
   if (open) {
     if (!overview.timeline) {
@@ -125,37 +123,39 @@ function layoutOverview() {
   const height = scroller.clientHeight;
   if (!width || !height) return;
   const data = mapData();
-  const mode = overviewMode();
+  const mode = ui["energy-condition"].value;
   const steps = state.data.steps.map(step => stepWithEnergy(step, mode));
   const cumulative = [0];
   for (const [index, step] of steps.entries()) cumulative.push(cumulative.at(-1) + step.delta * data.reactions[index].turns);
   const min = Math.min(...cumulative);
   const max = Math.max(...cumulative);
+  const footprints = steps.map((step, index) => envelopeForOverview(step, index));
+  const upper = Math.max(...footprints.map(bounds => -bounds.top));
+  const lower = Math.max(...footprints.map(bounds => bounds.bottom));
+  const headerHeight = 37;
+  const usable = Math.max(30, height - headerHeight - 34);
+  const pixelsPerEnergy = usable * .38 / (max - min || 1);
+  const atomScale = Math.min(2.5, usable * .62 / (upper + lower));
+  const y = index => 14 + headerHeight + upper * atomScale + (max - cumulative[index]) * pixelsPerEnergy;
   let left = 14;
-  const headerHeight = 39;
-  const drop = Math.min(height * .22, 194);
-  const heightForPair = (height - drop - headerHeight - 20) / 2;
   const stations = steps.map((step, index) => {
     const reaction = data.reactions[index];
     const substrate = index === 0 ? data.substrate : null;
-    const turns = reaction.turns;
-    const top = 10 + (max - cumulative[index]) / (max - min || 1) * drop;
-    const panelHeight = turns === 2 ? heightForPair : height - drop - headerHeight - 20;
     const footprint = reactionFootprint(step);
-    const unitWidth = Math.max(step.coupling ? 625 : 145, footprint.right - footprint.left);
-    const unitHeight = Math.max(...footprint.samples.map(frame => frame.bottom)) - Math.min(...footprint.samples.map(frame => frame.top));
-    // Use enough width for the available vertical scale, then let the shared fitter refine it.
-    const targetScale = Math.min(2.25, panelHeight / Math.max(step.coupling ? 350 : 145, unitHeight));
-    const stationWidth = Math.ceil(Math.max(Math.min(width * .85, 305), unitWidth * targetScale + 78));
-    const panels = Array.from({ length: turns }, (_, lane) => {
-      const panelTop = top + headerHeight + lane * panelHeight;
-      const panel = panelLayout(step, left, panelTop, stationWidth, panelHeight);
-      const fitted = fitMoleculeScale(step, panel);
+    const stationWidth = Math.ceil(Math.max(250, (footprint.right - footprint.left) * atomScale + 92));
+    const startY = y(index);
+    const endY = y(index + 1);
+    const top = Math.min(startY, endY) - upper * atomScale - headerHeight;
+    const bottom = Math.max(startY, endY) + lower * atomScale + 11;
+    const panel = { left, width: stationWidth, top: top + headerHeight, height: bottom - top - headerHeight,
+      baseline: 0, atomScale, centerX: (footprint.left + footprint.right) / 2, energyScale: 0, proteinShift: 0 };
+    const slots = Array.from({ length: reaction.turns }, (_, lane) => {
       const incoming = data.handoffs.find(move => move.to === index && move.lane === lane);
-      const departures = data.handoffs.filter(move => move.from === index && (turns === 1 || move.lane === lane));
-      return { panel: fitted, incoming, departures, incomingIds: new Set(incoming?.incoming ?? substrate ?? []) };
+      const departures = data.handoffs.filter(move => move.from === index && (reaction.turns === 1 || move.lane === lane));
+      return { incoming, departures, incomingIds: new Set(incoming?.incoming ?? substrate ?? []) };
     });
-    const station = { step, left, top, width: stationWidth, height: headerHeight + panelHeight * turns, panels, index };
+    const station = { step, left, top, width: stationWidth, height: bottom - top, startY, endY, panel, slots, index,
+      branches: index === 3 ? slots[0].departures : [] };
     left += stationWidth + 14;
     return station;
   });
@@ -166,225 +166,29 @@ function layoutOverview() {
     bar.style.cssText = `left:${station.left + 5}px;top:${station.top + 5}px;width:${station.width - 10}px`;
     const button = node("button", `${index + 1}. ${station.step.enzyme}`);
     button.type = "button";
-    button.title = `Open reaction · ${signed(station.step.delta * station.panels.length)} kJ/mol glucose`;
+    button.title = `Open reaction · ${signed(station.step.delta * station.slots.length, 2)} kJ/mol glucose` +
+      (station.step.energyContext ? ` · ${station.step.energyContext}` : "");
     button.addEventListener("click", () => openOverviewReaction(index));
     bar.append(button);
     const reaction = data.reactions[index];
     if (reaction.carriers) bar.append(makeCarrierBadge(reaction.carriers, reaction.turns, data));
-    else if (reaction.turns === 2) bar.append(node("span", "×2", "station-count"));
+    if (reaction.turns === 2) {
+      const count = node("span", "×2", "station-count");
+      count.title = "Two triose copies per glucose share this animation";
+      bar.append(count);
+    }
     return bar;
   }));
-  const source = mode === "biochemical" ? state.data.sources[0] : steps[0].energySource;
+  const source = mode === "biochemical" ? state.data.sources[0] : mode === "cellular" ? steps[4].energySource : steps[0].energySource;
   const sourceLink = mapUI["overview-source"];
   sourceLink.href = source[1];
-  sourceLink.textContent = mode === "red-cell" ? "Red-cell ΔG estimates" : mode === "chemical" ? "Chemical standard" : "Biochemical standard";
-  sourceLink.title = source[0];
-  const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations, height)]));
+  sourceLink.textContent = mode === "cellular" ? "Cellular estimates · mixed sources" : mode === "red-cell" ? "Red-cell reference"
+    : mode === "chemical" ? "Chemical standard" : "Biochemical standard";
+  sourceLink.title = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
+  const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations)]));
   overview.layout = { stations, width, height, motions };
   drawCascade();
   syncOverview();
-}
-
-function sceneWithAtoms(scene, keep) {
-  const positions = new Map([...scene.positions].filter(([id]) => keep(id)));
-  const bonds = scene.bonds.filter(({ a, b }) => positions.has(a) && positions.has(b));
-  const specs = sceneGlyphs(scene, "shapes") ?? stableFragments(scene.step);
-  const glyphs = [];
-  const assigned = new Set();
-  for (const spec of specs) {
-    const members = spec.members.filter(id => positions.has(id));
-    if (!members.length || !spec.center.every(id => positions.has(id))) continue;
-    const collapsedRings = spec.collapsedRings?.filter(ring => ring.atoms.every(id => positions.has(id)));
-    glyphs.push({ ...spec, members, collapsedRings, trace: spec.trace?.filter(id => positions.has(id)) });
-    members.forEach(id => assigned.add(id));
-  }
-  for (const [id, atom] of positions) {
-    if (assigned.has(id)) continue;
-    glyphs.push({ members: [id], center: [id], shape: "circle", element: atom.element,
-      size: (atoms[atom.element] ?? atoms.C)[1], label: atom.element });
-  }
-  const step = scene.step.protein && !positions.has(scene.step.protein.anchor)
-    ? { ...scene.step, protein: undefined } : scene.step;
-  return { ...scene, step, positions, bonds, glyphs, labels: [] };
-}
-
-function carbonMap(index, lane) {
-  const maps = mapData()?.reactions[index]?.carbonMaps;
-  return maps?.[maps.length > 1 ? lane : 0];
-}
-
-function drawCascadeMolecule(scene, mapping, opacity = 1, withLabels = false) {
-  if (!scene.positions.size || opacity <= .002) return;
-  const view = mapUI["overview-view"].value;
-  const count = atomHitAreas.length;
-  ctx.save();
-  ctx.globalAlpha *= opacity;
-  moleculeRenderers[view](scene);
-  if (opacity >= .35) drawCarbonTrace(scene, view, mapping);
-  if (withLabels) drawSceneLabels(scene, view);
-  ctx.restore();
-  if (opacity < .3) atomHitAreas.length = count;
-  else for (let i = count; i < atomHitAreas.length; i += 1) {
-    atomHitAreas[i].origin = mapping?.[atomHitAreas[i].id];
-  }
-}
-
-function drawStation(station, lane, time) {
-  const { step, index } = station;
-  const { panel, incoming, incomingIds, departures } = station.panels[lane];
-  const reaction = overview.timeline.reactions[index];
-  const progress = time < reaction.start ? 0 : progressAtTime(reaction.plan, (time - reaction.start) * reaction.rate);
-  const arrived = !incoming || time >= incoming.window.end;
-  const outgoing = new Set(departures.filter(move => time >= move.window.start).flatMap(move => move.outgoing));
-  const active = arrived && !outgoing.size;
-  const scene = sampleReactionScene(step, panel, progress);
-  const mapping = carbonMap(index, lane);
-  if (step.protein) drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale, true);
-  if (!arrived && mapUI["overview-ghosts"].checked) {
-    const docking = Math.max(0, (time - incoming.window.start) / (incoming.window.end - incoming.window.start));
-    drawCascadeMolecule(sceneWithAtoms(scene, id => incomingIds.has(id)), {}, .22 * (1 - ease(docking)));
-  }
-  const visible = active ? scene : sceneWithAtoms(scene, id => (arrived || !incomingIds.has(id)) && !outgoing.has(id));
-  const selectedFamily = mapUI["highlight-family"].value;
-  const family = mapData().metabolites[mapData().stages[index][lane]?.metabolite]?.family;
-  if (selectedFamily && active && progress === 0 && family !== selectedFamily) {
-    drawCascadeMolecule(sceneWithAtoms(visible, id => incomingIds.has(id)), mapping, .38);
-    drawCascadeMolecule(sceneWithAtoms(visible, id => !incomingIds.has(id)), mapping);
-  } else {
-    drawCascadeMolecule(visible, mapping, 1, active && time >= reaction.start);
-  }
-}
-
-function moveEndpoints(move, stations) {
-  const source = stations[move.from];
-  const destination = stations[move.to];
-  const before = sceneWithAtoms(sampleReactionScene(source.step, source.panels[source.panels.length === 1 ? 0 : move.lane].panel, 1),
-    id => move.outgoing.includes(id));
-  const after = sceneWithAtoms(sampleReactionScene(destination.step, destination.panels[move.lane].panel, 0),
-    id => move.incoming.includes(id));
-  return { before, after };
-}
-
-function centerOf(points) {
-  return { x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
-    y: points.reduce((sum, p) => sum + p.y, 0) / points.length };
-}
-
-function rotated(x, y, angle) {
-  return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
-}
-
-function prepareHandoff(move, stations, height) {
-  const { before, after } = moveEndpoints(move, stations);
-  const start = centerOf(move.atoms.map(([a]) => before.positions.get(a)));
-  const end = centerOf(move.atoms.map(([, b]) => after.positions.get(b)));
-  let dotProduct = 0, crossProduct = 0;
-  for (const [a, b] of move.atoms) {
-    const from = before.positions.get(a), to = after.positions.get(b);
-    const sx = from.x - start.x, sy = from.y - start.y, ex = to.x - end.x, ey = to.y - end.y;
-    dotProduct += sx * ex + sy * ey;
-    crossProduct += sx * ey - sy * ex;
-  }
-  const angle = Math.atan2(crossProduct, dotProduct);
-  const obstacles = [];
-  for (let index = move.from; index <= move.to; index += 1) {
-    const station = stations[index];
-    for (const slot of station.panels) {
-      const outgoing = slot.departures.flatMap(transfer => transfer.outgoing);
-      const ending = index === move.from;
-      const scene = sampleReactionScene(station.step, slot.panel, ending ? 1 : 0);
-      for (const [id, atom] of scene.positions) {
-        if (ending ? outgoing.includes(id) : slot.incomingIds.has(id)) continue;
-        obstacles.push({ ...atom, radius: (atoms[atom.element] ?? atoms.C)[1] * scene.scale });
-      }
-    }
-  }
-  const preferred = move.to > move.from + 1 ? -Math.min(100, height * .15) : 0;
-  const spacing = Math.min(44, height * .085);
-  const candidates = [preferred, preferred - spacing, preferred + spacing, preferred - 2 * spacing, preferred + 2 * spacing];
-  // Compare a few smooth paths against the enzyme and cofactors left in the neighboring stations.
-  const motion = { before, after, start, end, angle, bend: preferred };
-  let best = Infinity;
-  for (const bend of candidates) {
-    motion.bend = bend;
-    let cost = Math.abs(bend - preferred) / 12;
-    for (let sample = 2; sample <= 8; sample += 1) {
-      const t = sample / 10;
-      const center = handoffCenter(motion, t);
-      for (const [a, b] of move.atoms) {
-        const from = before.positions.get(a), to = after.positions.get(b);
-        const point = handoffAtom(from, to, motion, center, t);
-        const margin = 19 + Math.max(0, 19 - point.y, point.y - height + 34);
-        cost += (margin - 19) ** 2;
-        for (const obstacle of obstacles) {
-          const radius = obstacle.radius + (atoms[from.element] ?? atoms.C)[1] * lerp(before.scale, after.scale, t) + 6;
-          const dx = Math.abs(point.x - obstacle.x), dy = Math.abs(point.y - obstacle.y);
-          if (dx < radius && dy < radius) cost += Math.max(0, radius - Math.hypot(dx, dy)) ** 2 / 100;
-        }
-      }
-    }
-    if (cost < best) { best = cost; motion.bestBend = bend; }
-  }
-  return { ...motion, bend: motion.bestBend };
-}
-
-function handoffCenter({ start, end, bend }, t) {
-  return { x: lerp(start.x, end.x, t), y: lerp(start.y, end.y, t) + Math.sin(Math.PI * t) ** 2 * bend };
-}
-
-function handoffAtom(from, to, { start, end, angle }, center, t) {
-  const target = rotated(to.x - end.x, to.y - end.y, -angle);
-  const point = rotated(lerp(from.x - start.x, target.x, t), lerp(from.y - start.y, target.y, t), angle * t);
-  return { x: center.x + point.x, y: center.y + point.y };
-}
-
-function sampleHandoff(move, ratio) {
-  const motion = overview.layout.motions.get(move);
-  const { before, after, start, end, angle } = motion;
-  const t = ease(ratio);
-  const center = handoffCenter(motion, t);
-  const scale = lerp(before.scale, after.scale, t);
-  const transformedBefore = new Map();
-  const transformedAfter = new Map();
-  for (const [a, b] of move.atoms) {
-    const from = before.positions.get(a), to = after.positions.get(b);
-    const { x, y } = handoffAtom(from, to, motion, center, t);
-    transformedBefore.set(a, { ...from, x, y });
-    transformedAfter.set(b, { ...to, x, y });
-  }
-  // Explicit hydrogens can be drawn in only one scene. Keep each attached to its mapped neighbor.
-  function addImplicitHydrogens(scene, positions, midpoint, localAngle) {
-    for (const [id, atom] of scene.positions) {
-      if (positions.has(id)) continue;
-      const connection = scene.bonds.find(bond => bond.a === id || bond.b === id);
-      const neighbor = connection && (connection.a === id ? connection.b : connection.a);
-      const point = positions.get(neighbor) ?? center;
-      const reference = scene.positions.get(neighbor) ?? midpoint;
-      const offset = rotated((atom.x - reference.x) * scale / scene.scale, (atom.y - reference.y) * scale / scene.scale, localAngle);
-      positions.set(id, { ...atom, x: point.x + offset.x, y: point.y + offset.y });
-    }
-    return { ...scene, scale, positions };
-  }
-  return {
-    center,
-    from: addImplicitHydrogens(before, transformedBefore, start, angle * t),
-    to: addImplicitHydrogens(after, transformedAfter, end, angle * (t - 1)),
-  };
-}
-
-function drawHandoff(move, clip, left, right) {
-  const ratio = (overview.time - clip.start) / (clip.end - clip.start);
-  const { from, to, center } = sampleHandoff(move, ratio);
-  if (center.x < left - 160 || center.x > right + 160) return;
-  const fade = intervalProgress(ratio, .36, .64);
-  const metabolite = mapData().metabolites[move.metabolite];
-  const selected = mapUI["highlight-family"].value;
-  const alpha = selected && selected !== metabolite.family ? .38 : 1;
-  drawCascadeMolecule(from, carbonMap(move.from, move.lane), (1 - fade) * alpha);
-  drawCascadeMolecule(to, carbonMap(move.to, move.lane), fade * alpha);
-  const visible = fade < .5 ? from : to;
-  const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
-  label(metabolite.label, center.x, bottom + Math.max(15, 13 * visible.scale), C.text, Math.max(11, 12 * visible.scale), "center", 650);
 }
 
 function drawCascade() {
@@ -415,12 +219,11 @@ function drawCascade() {
       ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
       ctx.lineWidth = 1;
       ctx.stroke();
-      for (const [lane, { panel }] of station.panels.entries()) {
-        if (lane) line(x + 18, panel.top, x + w - 18, panel.top, C.grid, 1);
-        drawStation(station, lane, overview.time);
-      }
+      line(x + 1, x + 14, station.startY, "#9da99f", 1.4);
+      line(x + w - 14, x + w - 1, station.endY, "#9da99f", 1.4);
+      drawStation(station, overview.time);
     }
-    for (const move of clip.moves ?? []) drawHandoff(move, clip, left, right);
+    for (const move of visibleHandoffs(clip)) drawHandoff(move, clip, left, right);
   } finally {
     overview.hits = atomHitAreas;
     atomHitAreas = previousHits;
@@ -436,14 +239,14 @@ function moveCamera(immediate) {
   let focus;
   if (clip.moves) {
     // Follow DHAP at the split by default. The direct G3P takes the bypass ahead of it.
-    const followed = clip.moves.find(move => Object.values(carbonMap(move.to, move.lane)).includes(overview.pin)) ?? clip.moves[0];
+    const moves = visibleHandoffs(clip);
+    const followed = moves.find(move => Object.values(atomTrack(move.to, move.lane)).includes(activeAtom())) ?? moves[0];
     const ratio = (overview.time - clip.start) / (clip.end - clip.start);
-    focus = handoffCenter(overview.layout.motions.get(followed), ease(ratio)).x;
+    const { start, end } = overview.layout.motions.get(followed);
+    focus = lerp(start.x, end.x, ease(ratio));
   } else {
-    const lane = station.panels.length === 2 && overview.pin && overview.pin <= 3 ? 1 : 0;
-    const scene = sampleReactionScene(station.step, station.panels[lane].panel, progress);
-    const carbonX = centerOf(Object.keys(carbonMap(index, lane)).map(id => scene.positions.get(id))).x;
-    focus = lerp(carbonX, station.left + station.width * .5, Math.min(.64, width / station.width * .42));
+    const center = backboneCenter(cascadePose(station, progress));
+    focus = lerp(center.x, station.left + station.width * .5, Math.min(.64, width / station.width * .42));
   }
   const target = Math.max(0, Math.min(scroller.scrollWidth - width, focus - width * .47));
   scroller.scrollLeft = immediate ? target : lerp(scroller.scrollLeft, target, .2);
@@ -508,43 +311,36 @@ function openOverviewReaction(index) {
   ui.enzyme.focus();
 }
 
-function currentCarbonMap() {
-  const maps = mapData()?.reactions[state.index]?.carbonMaps;
-  if (!maps) return undefined;
-  const origin = overview.pin ?? activeCarbon();
-  return maps.length === 2 && origin && Object.values(maps[1]).includes(origin) ? maps[1] : maps[0];
+function originName(origin) {
+  if (!origin) return "";
+  const [index, , id] = origin.split("/");
+  const step = builtIn.steps[Number(index)];
+  if (!step) return "";
+  if (index === "0" && /^s[co]\d+$/.test(id)) return "glucose " + id.slice(1).toUpperCase();
+  const name = step.atomNames?.[id];
+  const element = step.frames[0].atoms[id]?.[0];
+  return (Array.isArray(name) ? name[0] : name) || elementNames[element] || element || "atom";
 }
 
-function carbonOrigin(id) {
-  return id ? currentCarbonMap()?.[id] ?? null : null;
-}
-
-function drawCarbonTrace(scene, view, mapping = currentCarbonMap()) {
-  const origin = activeCarbon();
-  if (!origin || !mapping) return;
-  const id = Object.entries(mapping).find(([, carbon]) => carbon === origin)?.[0];
-  const atom = scene.positions.get(id);
-  if (!atom) return;
-  const glyph = sceneGlyphs(scene, view)?.find(spec => spec.members.includes(id));
-  const face = glyph && ringCollapse(glyph, scene);
-  const shape = Array.isArray(glyph?.shape) ? glyph.shape[scene.frameIndex] : glyph?.shape;
-  if (glyph && (face?.amount > .35 || shape === "pentagon" || shape === "hexagon")) {
-    dot(atom.x, atom.y, Math.max(4, 3.4 * scene.scale), "#a77ac8", "#f6eefb");
-    return;
-  }
-  const radius = atoms.C[1] * scene.scale + 3;
-  dot(atom.x, atom.y, radius + 3, "#a977c523");
-  dot(atom.x, atom.y, radius, "#a977c515", "#9c69bd");
+function tracedTooltip(hit) {
+  const origin = originName(hit.origin);
+  return origin && origin !== hit.description ? `${hit.description} · origin ${origin}` : hit.description;
 }
 
 function updateTrace() {
-  mapUI["trace-atom"].value = overview.pin ?? "";
   const origin = overview.pin;
-  const end = mapData()?.stages.at(-1).find(copy => copy.origins.includes(origin));
-  mapUI["trace-note"].textContent = end ? `Glucose C${origin} → pyruvate C${end.origins.indexOf(origin) + 1} in one copy` : "";
+  const data = mapData();
+  let note = origin ? `Tracing ${originName(origin)}` : "";
+  if (origin && data) {
+    const final = data.reactions.at(-1).atomOrigins;
+    const found = final.map(track => Object.keys(track).find(id => track[id] === origin)).find(id => /^sc\d+$/.test(id ?? ""));
+    if (found) note = `${originName(origin)} → pyruvate C${found.slice(2)} in one copy`;
+  }
+  mapUI["trace-note"].textContent = note;
+  mapUI["clear-trace"].hidden = !origin;
 }
 
-function pinCarbon(origin) {
+function pinAtom(origin) {
   overview.pin = origin;
   overview.hover = null;
   updateTrace();
@@ -552,7 +348,7 @@ function pinCarbon(origin) {
   else draw();
 }
 
-function previewCarbon(origin) {
+function previewAtom(origin) {
   if (origin === overview.hover) return;
   overview.hover = origin;
   if (overview.open) drawCascade();
@@ -572,16 +368,16 @@ surface.addEventListener("pointermove", event => {
   const tip = mapUI["overview-tooltip"];
   tip.hidden = !hit;
   if (hit) {
-    tip.textContent = hit.description + (hit.origin ? ` · from glucose C${hit.origin}` : "");
+    tip.textContent = tracedTooltip(hit);
     tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, event.clientX + 10)) + "px";
     tip.style.top = Math.max(4, event.clientY - tip.offsetHeight - 6) + "px";
   }
-  previewCarbon(hit?.origin ?? null);
+  previewAtom(hit?.origin ?? null);
 });
-surface.addEventListener("pointerleave", () => { mapUI["overview-tooltip"].hidden = true; previewCarbon(null); });
+surface.addEventListener("pointerleave", () => { mapUI["overview-tooltip"].hidden = true; previewAtom(null); });
 surface.addEventListener("click", event => {
   const origin = cascadeHit(event)?.origin;
-  if (origin) pinCarbon(origin === overview.pin ? null : origin);
+  if (origin) pinAtom(origin === overview.pin ? null : origin);
 });
 mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.open));
 mapUI["overview-play"].addEventListener("click", () => {
@@ -610,9 +406,20 @@ ui["playback-mode"].addEventListener("change", () => {
     seekOverview(lerp(handoff.start, handoff.end, transfer));
   }
 });
-mapUI["trace-atom"].addEventListener("change", event => pinCarbon(Number(event.target.value) || null));
+mapUI["clear-trace"].addEventListener("click", () => pinAtom(null));
 for (const id of ["highlight-carriers", "highlight-family"]) mapUI[id].addEventListener("change", layoutOverview);
-for (const id of ["overview-view", "overview-ghosts"]) mapUI[id].addEventListener("change", drawCascade);
+mapUI["upcoming-reactants"].addEventListener("change", drawCascade);
+const representationPreference = "paperlab.molecule-view";
+try {
+  const saved = localStorage.getItem(representationPreference);
+  if (["auto", "balls", "shapes", "skeletal"].includes(saved)) ui["molecule-view"].value = saved;
+} catch { /* local file storage can be unavailable */ }
+ui["molecule-view"].addEventListener("change", () => {
+  try { localStorage.setItem(representationPreference, ui["molecule-view"].value); } catch { /* keep the session preference */ }
+  updateOptions();
+  if (overview.open) drawCascade();
+  else draw();
+});
 mapUI["overview-follow"].addEventListener("change", () => { moveCamera(true); drawCascade(); });
 scroller.addEventListener("scroll", () => {
   mapUI["overview-tooltip"].hidden = true;
@@ -627,6 +434,6 @@ scroller.addEventListener("wheel", event => {
   event.preventDefault();
 }, { passive: false });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinCarbon(null);
+  if (event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinAtom(null);
 });
 new ResizeObserver(layoutOverview).observe(scroller);
