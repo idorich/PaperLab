@@ -1,0 +1,91 @@
+  .overview-title { font-size: clamp(18px, 2vw, 26px); letter-spacing: -.04em; line-height: 1.15; }
+  .overview-toggle { color: var(--mint); }
+  .overview-open main { height: auto; min-height: 100dvh; grid-template-rows: auto auto minmax(315px, 1fr); }
+  .overview-open .reaction-heading, .overview-open .header .delta { display: none; }
+  .overview-open .explorer { grid-template-rows: auto minmax(0, 1fr) auto; border-top: 1px solid var(--line); }
+  .overview { background: var(--well); min-width: 0; }
+  .overview-toolbar, .overview-tracebar, .overview-preview {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 9px clamp(12px, 2.15vw, 34px); background: var(--surface);
+  }
+  .overview-toolbar { border-bottom: 1px solid var(--line); }
+  .overview-playback, .overview-meter { display: flex; gap: 8px; align-items: center; }
+  .overview-meter { flex-wrap: wrap; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .overview-meter span { border-radius: 5px; padding: 4px 8px; background: #f4efe5; }
+  .overview-source { margin-left: auto; font-size: 12px; color: var(--muted); text-underline-offset: 3px; }
+  .overview-plot { position: relative; height: clamp(284px, 39vh, 460px); isolation: isolate; }
+  .overview-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none; }
+  .overview-axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .overview-phases { fill: var(--muted); font-size: 12px; font-weight: 650; }
+  .overview-stage, .overview-reaction, .overview-carrier, .overview-tracer {
+    position: absolute; transform: translate(-50%, -50%); z-index: 1;
+  }
+  .overview-stage {
+    display: grid; justify-items: center; align-items: center; gap: 3px; padding: 0;
+    min-width: 37px; width: max-content; min-height: 37px; border: 0; background: transparent;
+    transform: translate(-50%, -11px); font-size: 12px; font-weight: 700;
+  }
+  .overview-stage-point {
+    display: block; width: 15px; height: 15px; border-radius: 50%; margin-top: 3.5px;
+    background: #c88479; border: 2px solid var(--well); box-shadow: 0 1px 2px #51403335;
+  }
+  .overview-stage[data-family="organic-acid"] .overview-stage-point { background: #7d847d; }
+  .overview-stage .overview-stage-point[data-shape] {
+    display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 1px;
+    width: 30px; height: 17px; margin-top: 2.5px; border: 0; border-radius: 3px;
+    background: var(--well); box-shadow: none; filter: drop-shadow(0 1px 1px #3b302b36);
+  }
+  .overview-stage-silhouette { width: 15px; height: 15px; background: #cb8a80; }
+  [data-shape="hexagon"] .overview-stage-silhouette { clip-path: polygon(25% 6%, 75% 6%, 100% 50%, 75% 94%, 25% 94%, 0 50%); }
+  [data-shape="pentagon"] .overview-stage-silhouette { clip-path: polygon(50% 0, 100% 37%, 81% 100%, 19% 100%, 0 37%); }
+  [data-shape="chain"] .overview-stage-silhouette { background: #7d847d; height: 12px;
+    clip-path: polygon(0 60%, 36% 18%, 66% 49%, 90% 25%, 100% 50%, 66% 83%, 36% 53%, 9% 87%); }
+  .overview-stage-phosphate { width: 5px; height: 5px; border-radius: 50%; background: #dca55a; }
+  .overview-stage[data-inspected] .overview-stage-point { outline: 1.5px solid var(--mint); }
+  .overview-stage-label { padding: 0 3px; background: var(--well); border-radius: 3px; white-space: nowrap; }
+  .overview-stage:hover .overview-stage-label, .overview-reaction:hover { color: var(--mint); background: #e6eee8; }
+  .overview-dim { opacity: .36; }
+  .overview-reaction { white-space: nowrap; font-size: 12px; padding: 4px 8px; min-height: 30px; }
+  .overview-reaction[aria-current="step"] { background: #deebe3; color: var(--mint); border-color: #90b29e; }
+  .overview-number { margin-right: 4px; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+  .overview-carrier {
+    display: flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 11px;
+    font-weight: 690; color: var(--muted);
+  }
+  .carrier-token { padding: 1px 4px; border-radius: 4px; background: #f0eee7; }
+  .carrier-token.warm { background: #f0dccd; color: #85421f; }
+  .carrier-token.cool { background: #e1e9f3; color: #305489; }
+  .overview-tracer { pointer-events: none; font-weight: 730; font-size: 11px; z-index: 2; color: #60348a;
+    border: 1px solid #cbb1df; background: #f6eefb; border-radius: 10px; padding: 1px 5px; white-space: nowrap; }
+  .overview-tracebar { min-height: 46px; padding-block: 6px; border-top: 1px solid var(--line); font-size: 13px; }
+  .overview-tracebar label { font-weight: 660; }
+  .overview-tracebar select { max-width: 100%; padding: 4px 7px; color: var(--text); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 6px; }
+  .trace-note { color: #60348a; }
+  .trace-sites { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+  .trace-sites .button { padding: 3px 6px; font-size: 12px; }
+  .trace-sites .button[aria-pressed="true"] { background: #f1e6f9; color: #60348a; border-color: #cbb1df; }
+  .overview-preview { justify-content: space-between; border-bottom: 1px solid var(--line); }
+  .overview-preview-heading { font-size: 14px; font-weight: 700; }
+  .overview-preview .button { padding-block: 5px; }
+  .overview-open .explorer .control-area { min-height: 46px; padding-block: 4px; }
+  @media (max-width: 799px) {
+    .overview-open main { grid-template-rows: auto auto; }
+    .overview-open .explorer, .overview-playback { display: none; }
+    .overview-toolbar { gap: 7px; }
+    .overview-source { margin-left: 0; }
+    .overview-plot { height: 850px; }
+    .overview-stage { transform: translate(-10px, -50%); min-height: 28px; grid-auto-flow: column; gap: 5px; }
+    .overview-stage-point { margin-top: 0; width: 14px; height: 14px; }
+    .overview-stage-label { font-size: 12px; }
+    .overview-reaction { min-height: 35px; padding-inline: 6px; }
+    .overview-carrier { font-size: 11px; }
+    .overview-tracer { font-size: 10px; }
+  }
+  @media (max-width: 450px) {
+    .overview-open .header { gap: 7px; }
+    .overview-open .pathway-button { padding-inline: 8px; }
+    .overview-open .pathway-button #app-title { display: none; }
+    .overview-open .title-group { gap: 5px; }
+    .overview-toggle { padding-inline: 8px; }
+  }

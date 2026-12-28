@@ -1,0 +1,1661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Glycolysis Explorer</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f4f1eb;
+    --surface: #fffdfa;
+    --well: #fbf8f1;
+    --line: #e0dacf;
+    --text: #263831;
+    --muted: #54645b;
+    --mint: #286653;
+    --gold: #885125;
+    --blue: #365d84;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  button, input, select { font: inherit; }
+  a { color: var(--mint); }
+  button { color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+  main { height: 100dvh; min-height: 380px; display: grid; grid-template-rows: auto minmax(0,1fr); }
+  h1,h2,h3,p { margin: 0; }
+  .header { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 18px;
+    padding: 10px clamp(12px, 1.65vw, 28px); background: var(--surface); border-bottom: 1px solid var(--line); z-index: 2; }
+  .title-group,.status,.transport,.sources { display: flex; align-items: center; gap: 10px; }
+  .title-group { justify-content: flex-end; }
+  .reaction-heading { min-width: 0; }
+  .reaction-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .reaction-heading h1 { font-size: clamp(17px, 1.6vw, 24px); line-height: 1.2; letter-spacing: -.026em; }
+  .reaction-heading .equation { color: var(--muted); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+  .reaction-nav { display: flex; flex-shrink: 0; gap: 4px; }
+  .reaction-nav .icon-button:disabled { opacity: .42; cursor: default; background: var(--surface); }
+  .reaction-nav .icon-button { font-size: 19px; color: var(--mint); }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 650; }
+  .button:hover { border-color: var(--muted); }
+  .button:disabled { opacity: .47; cursor: default; }
+  .button.primary { min-width: 72px; background: var(--mint); border-color: var(--mint); color: white; }
+  .pathway-button { display: inline-flex; align-items: center; gap: 9px; color: var(--mint); }
+  .pathway-button .short-icon { font-size: 16px; line-height: 1; }
+  .message { margin-top: 10px; font-size: 13px; padding: 8px 10px; color: var(--gold); background: var(--well);
+    border: 1px solid var(--line); border-radius: 8px; }
+  .pathway { margin: 22px 0 16px; display: grid; gap: 17px; }
+  .phase-label { color: var(--muted); font-size: 12px; margin-bottom: 6px; display: block; }
+  .phase { min-width: 0; display: grid; align-content: start; }
+  .step-list { display: grid; gap: 4px; }
+  .step { display: grid; grid-template-columns: 25px minmax(0,1fr) 12px; gap: 4px 8px; align-items: center;
+    text-align: left; border-radius: 7px; border: 1px solid transparent; background: var(--surface);
+    color: var(--muted); min-height: 39px; min-width: 0; padding: 6px 7px; }
+  .step:hover { background: #f8f4ea; color: var(--text); }
+  .step[aria-current="step"] { color: var(--mint); background: #e7f0e9; border-color: #7eab99; }
+  .step .tag { color: var(--text); font-weight: 620; font-size: 13px; overflow-wrap: anywhere; grid-column: 2; grid-row: 1; }
+  .step .product { color: var(--muted); font-size: 11px; grid-column: 2; grid-row: 2; }
+  .step .num { font: 11px ui-monospace, monospace; }
+  .step .available { color: var(--mint); font-size: 8px; grid-column: 3; grid-row: 1; }
+  .explorer { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; }
+  .delta { display: grid; justify-items: end; color: var(--muted);
+    font: 12px ui-monospace, monospace; white-space: nowrap; }
+  .delta .number { font-size: 17px; font-weight: 720; color: var(--text); }
+  .delta-value { display: flex; align-items: baseline; gap: 5px; }
+  .delta-context { font: 600 11px/1.25 system-ui, sans-serif; }
+  .menu { position: relative; }
+  .menu summary { list-style: none; cursor: pointer; }
+  .menu summary::-webkit-details-marker { display: none; }
+  .icon-button { display: grid; width: 36px; height: 36px; place-items: center; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 9px; color: var(--mint); font-size: 19px; line-height: 1; }
+  .icon-button:hover { background: #e7f0e9; }
+  .flyout { position: absolute; z-index: 4; inset: calc(100% + 8px) 0 auto auto; width: min(325px, calc(100vw - 36px));
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 10px 26px #3d352320; padding: 13px; font-size: 13px; }
+  .flyout h3 { font-size: 14px; margin-bottom: 7px; }
+  .drawer { position: fixed; inset: 0 auto 0 0; width: min(342px, calc(100vw - 38px));
+    height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 17px 18px 22px;
+    border: 0; border-right: 1px solid var(--line); background: var(--surface); color: var(--text);
+    box-shadow: 8px 0 30px #302c271a; }
+  .drawer.right { inset: 0 0 0 auto; border-right: 0; border-left: 1px solid var(--line); box-shadow: -8px 0 30px #302c271a; }
+  .drawer::backdrop { background: #322c291f; }
+  .drawer-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; margin-bottom: 16px; }
+  .drawer-head h2 { font-size: 21px; line-height: 1.3; letter-spacing: -.025em; }
+  .drawer-right-section { margin-top: 20px; }
+  .settings-section { min-width: 0; margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .settings-section legend { padding: 0 5px; color: var(--text); font-weight: 650; }
+  .settings-section .select-options { margin-top: 0; }
+  .settings-section .options { margin-top: 12px; }
+  .options { display: grid; gap: 10px; }
+  .options label { display: flex; align-items: center; gap: 8px; color: var(--text); }
+  .select-options { display: grid; gap: 5px; margin-top: 18px; }
+  .select-options select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); color: var(--text); }
+  .select-options small { color: var(--muted); }
+  .file-actions { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 11px; }
+  input[type="checkbox"],input[type="range"] { accent-color: var(--mint); }
+  .viewport { position: relative; min-height: 0; background: var(--well); overflow: hidden; }
+  canvas { position: absolute; display: block; inset: 0; width: 100%; height: 100%; }
+  .atom-tooltip { position: absolute; z-index: 2; pointer-events: none; padding: 5px 8px;
+    border-radius: 6px; border: 1px solid var(--line); background: var(--surface);
+    color: var(--text); font-size: 12px; box-shadow: 0 4px 12px #3d352315; }
+  .control-area { display: flex; align-items: center; gap: 16px; min-height: 54px;
+    padding: 7px clamp(12px, 1.65vw, 28px); background: var(--surface); border-top: 1px solid var(--line); }
+  .transport { flex: 1; min-width: 0; flex-wrap: nowrap; }
+  .timeline { --thumb-size: 14px; --track-fill: 0%; flex: 1; min-width: 45px; }
+  .timeline input[type="range"] {
+    appearance: none; display: block; width: 100%; height: 21px; margin: 0;
+    background: transparent; cursor: pointer;
+  }
+  .timeline input::-webkit-slider-runnable-track {
+    height: 5px; border-radius: 5px;
+    background: linear-gradient(to right, var(--mint) var(--track-fill), var(--line) var(--track-fill));
+  }
+  .timeline input::-moz-range-track {
+    height: 5px; border-radius: 5px;
+    background: linear-gradient(to right, var(--mint) var(--track-fill), var(--line) var(--track-fill));
+  }
+  .timeline input::-webkit-slider-thumb {
+    appearance: none; width: var(--thumb-size); height: var(--thumb-size); margin-top: -4.5px;
+    border: 0; border-radius: 50%; background: var(--mint);
+  }
+  .timeline input::-moz-range-thumb {
+    width: var(--thumb-size); height: var(--thumb-size); border: 0; border-radius: 50%; background: var(--mint);
+  }
+  .keyframes { position: relative; height: 13px; margin-inline: calc(var(--thumb-size) / 2); }
+  .keyframe-marker { position: absolute; top: 0; width: 20px; height: 13px; transform: translateX(-50%);
+    display: grid; justify-items: center; align-items: start; padding: 0; border: 0; background: transparent;
+    border-radius: 3px; color: #6c8175; }
+  .keyframe-marker::before { content: ""; width: 2px; height: 7px; border-radius: 2px; background: currentColor; }
+  .keyframe-marker:hover, .keyframe-marker[aria-current="step"] { color: var(--mint); }
+  .keyframe-marker:hover::before, .keyframe-marker[aria-current="step"]::before { width: 4px; height: 9px; }
+  .transport .position { flex: 0 0 4ch; text-align: right; font: 12px ui-monospace,monospace; color: var(--muted); }
+  .status { flex: 0 0 clamp(152px, 16vw, 210px); min-width: 0; }
+  .status-title { font-size: 13px; color: var(--mint); font-weight: 700; }
+  .step-menu { width: 100%; min-width: 0; }
+  .step-menu .flyout { inset: auto 0 calc(100% + 8px) auto; }
+  .step-menu summary { position: relative; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; padding-inline-end: 18px; }
+  .step-menu summary::after { content: "ⓘ"; position: absolute; inset-inline-end: 0; font-weight: 500; }
+  .legend { color: var(--muted); font-size: 12px; }
+  .terms { padding: 10px 0 0; display: grid; gap: 7px; }
+  .terms h3 { font-size: 14px; }
+  .terms small { color: var(--muted); }
+  .term-list { display: grid; gap: 3px; }
+  .term { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12px; }
+  .term strong { font: 600 13px ui-monospace, monospace; }
+  .term .down { color: #a25130; }
+  .term .up { color: #315eab; }
+  .sources,.format-help { font-size: 12px; color: var(--muted); margin-top: 12px; }
+  .sources { display: grid; gap: 4px; }
+  .format-help summary { cursor: pointer; width: max-content; }
+  .format-help p { margin: 6px 0; max-width: 80ch; }
+  code { color: var(--blue); }
+  @media (max-width: 680px) {
+    .header { grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; }
+    .header .reaction-heading { grid-column: 1 / -1; grid-row: 2; }
+    .header .title-group { grid-column: 2; grid-row: 1; }
+    .pathway-button { justify-self: start; }
+    .reaction-heading .equation { font-size: 12px; }
+    .control-area { flex-wrap: wrap; gap: 2px 7px; }
+    .transport { flex: 1 0 100%; }
+    .transport { gap: 6px; }
+    .transport .button { padding-inline: 9px; }
+    .button.primary { min-width: 56px; }
+    .status { flex: 0 0 min(100%, 210px); }
+    .step-menu .flyout { inset: auto auto calc(100% + 8px) 0; }
+  }
+/* OVERVIEW STYLE */
+</style>
+</head>
+<body>
+<main>
+  <header class="header">
+    <button class="button pathway-button" id="pathway-open" type="button" aria-label="Open pathway"
+      aria-controls="pathway-drawer" aria-expanded="false"><span class="short-icon" aria-hidden="true">☰</span><span id="app-title">Glycolysis</span></button>
+    <div class="reaction-heading">
+      <div class="reaction-title">
+        <h1 id="enzyme"></h1>
+        <div class="reaction-nav" id="reaction-nav" role="group" aria-label="Pathway navigation">
+          <button class="icon-button" id="previous-reaction" type="button" aria-label="Previous reaction">‹</button>
+          <button class="icon-button" id="next-reaction" type="button" aria-label="Next reaction">›</button>
+        </div>
+      </div>
+      <p class="equation" id="equation"></p>
+    </div>
+    <h1 class="overview-title" id="overview-title" tabindex="-1" hidden>Glycolysis overview</h1>
+    <div class="title-group">
+      <div class="delta" id="delta" title="Biochemical standard-state reaction Gibbs energy"></div>
+      <button class="button overview-toggle" id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Overview</button>
+      <button class="icon-button" id="settings-open" type="button" aria-label="Display settings" title="Display settings"
+        aria-controls="settings" aria-expanded="false">⚙</button>
+    </div>
+  </header>
+  <section class="overview" id="overview" aria-labelledby="overview-title" hidden>
+    <div class="overview-toolbar">
+      <div class="overview-playback">
+        <button class="button primary" id="overview-play" type="button">Play pathway</button>
+        <button class="button" id="overview-restart" type="button" title="Return to the start of the pathway">Restart</button>
+      </div>
+      <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
+        <span id="overview-atp"></span><span id="overview-nadh"></span>
+      </div>
+      <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
+    </div>
+    <div class="overview-tracebar">
+      <label for="trace-atom">Trace a carbon</label>
+      <select id="trace-atom" aria-label="Trace a glucose carbon">
+        <option value="">Choose an atom</option>
+        <option value="1">Glucose C1</option><option value="2">Glucose C2</option>
+        <option value="3">Glucose C3</option><option value="4">Glucose C4</option>
+        <option value="5">Glucose C5</option><option value="6">Glucose C6</option>
+      </select>
+      <span class="trace-note" id="trace-note" aria-live="polite"></span>
+      <div id="trace-sites" class="trace-sites" role="group" aria-label="Carbons in the selected stage" hidden></div>
+    </div>
+    <div class="overview-plot" id="overview-plot" aria-label="Cumulative Gibbs free-energy profile of glycolysis"></div>
+  </section>
+  <section class="explorer" aria-labelledby="enzyme">
+    <div class="overview-preview" id="overview-preview" hidden>
+      <span class="overview-preview-heading" id="overview-preview-title"></span>
+      <button class="button" id="overview-inspect" type="button">Open reaction ↗</button>
+    </div>
+    <div class="viewport">
+      <canvas id="canvas" role="img" aria-label="Synchronized ball-and-stick scene and schematic Gibbs free-energy chart"></canvas>
+      <div id="atom-tooltip" class="atom-tooltip" aria-hidden="true" hidden></div>
+    </div>
+    <div class="control-area">
+      <div class="transport" id="transport">
+        <button class="button" id="prev" type="button" aria-label="Previous keyframe" title="Previous keyframe">‹ Step</button>
+        <button class="button primary" id="play" type="button">Play</button>
+        <button class="button" id="next" type="button" aria-label="Next keyframe" title="Next keyframe">Step ›</button>
+        <div id="timeline" class="timeline">
+          <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Reaction progress">
+          <div id="keyframes" class="keyframes" role="group" aria-label="Reaction keyframes"></div>
+        </div>
+        <output id="position" class="position" for="scrub">0%</output>
+      </div>
+      <div class="status">
+        <details class="menu step-menu" id="frame-info">
+          <summary class="status-title" id="frame-title"></summary>
+          <p class="flyout" id="frame-note"></p>
+        </details>
+      </div>
+    </div>
+  </section>
+  <dialog class="drawer" id="pathway-drawer" aria-labelledby="pathway-title">
+    <header class="drawer-head">
+      <div><h2 id="pathway-title">Glycolysis</h2><p class="subtitle" id="subtitle">Glucose to pyruvate</p></div>
+      <button type="button" class="icon-button" id="pathway-close" aria-label="Close pathway">×</button>
+    </header>
+    <nav id="pathway" class="pathway" aria-label="Pathway steps"></nav>
+  <details class="format-help" id="all-reactions">
+    <summary>All pathway reactions</summary>
+    <ol id="reaction-list"></ol>
+  </details>
+  </dialog>
+  <dialog class="drawer right" id="settings" aria-labelledby="settings-title">
+    <header class="drawer-head">
+      <h2 id="settings-title">Display settings</h2>
+      <button type="button" class="icon-button" id="settings-close" aria-label="Close settings">×</button>
+    </header>
+    <fieldset class="settings-section">
+      <legend>Energy and graphs</legend>
+      <div class="select-options">
+        <label for="energy-condition">Energy conditions</label>
+        <select id="energy-condition" aria-describedby="energy-condition-help">
+          <option value="biochemical">Biochemical standard · ΔG°′</option>
+          <option value="chemical">Chemical standard · ΔG°</option>
+          <option value="cellular" selected>Cellular estimates · ΔG</option>
+          <option value="red-cell">Red-cell reference · ΔG</option>
+        </select>
+        <small id="energy-condition-help"></small>
+      </div>
+      <div class="options">
+        <label id="overall-label"><input id="overall" type="checkbox" checked> Show energy graph</label>
+        <label id="compare-label"><input id="compare" type="checkbox"> Compare without enzyme (illustrative)</label>
+        <label id="terms-label"><input id="terms-toggle" type="checkbox" checked> Show donor and acceptor traces</label>
+        <label id="ranges-label"><input id="ranges" type="checkbox" checked> Show motion ranges</label>
+      </div>
+    </fieldset>
+    <fieldset class="settings-section" id="overview-options">
+      <legend>Pathway overview</legend>
+      <div class="options">
+        <label><input id="highlight-carriers" type="checkbox" checked> Highlight energy carriers</label>
+      </div>
+      <div class="select-options">
+        <label for="highlight-family">Highlight a molecule family</label>
+        <select id="highlight-family">
+          <option value="">All molecules</option>
+          <option value="sugar">Sugars and sugar phosphates</option>
+          <option value="organic-acid">Organic acids and derivatives</option>
+          <option value="nucleotide">Nucleotides</option>
+          <option value="redox-cofactor">Redox cofactors</option>
+        </select>
+      </div>
+    </fieldset>
+    <fieldset class="settings-section" id="representation-options">
+      <legend>Molecules</legend>
+      <div class="select-options">
+      <label for="molecule-view">Molecule view</label>
+      <select id="molecule-view">
+        <option value="balls" selected>Ball and stick</option>
+        <option value="skeletal">Skeletal notation</option>
+        <option value="shapes">Molecule shapes</option>
+      </select>
+      </div>
+    </fieldset>
+    <fieldset class="settings-section" id="playback-options">
+      <legend>Animation</legend>
+      <div class="select-options">
+      <label for="playback-mode">Playback</label>
+      <select id="playback-mode" aria-describedby="playback-help">
+        <option value="continuous">Continuous</option>
+        <option value="keyframes" selected>Pause at keyframes</option>
+      </select>
+      <small id="playback-help">Pause at keyframes eases each morph in and out, with a short hold at each transition.</small>
+      </div>
+    </fieldset>
+    <fieldset class="settings-section">
+      <legend>Pathway data</legend>
+      <div class="file-actions">
+      <button class="button" id="load" type="button">Load pathway JSON</button>
+      <button class="button" id="reset" type="button" hidden>Restore glycolysis</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p id="message" class="message" role="status" hidden></p>
+    </fieldset>
+    <details class="format-help drawer-right-section" id="guide">
+      <summary aria-label="About the visualization">About this view</summary>
+      <p class="legend" id="legend"></p>
+      <div class="terms" id="terms" hidden>
+        <h3>Reference reaction energies</h3><div class="term-list" id="term-list"></div>
+        <small>Reference reaction energies in kJ/mol for the selected conditions.</small>
+      </div>
+      <div class="sources" id="sources"></div>
+    </details>
+    <details class="format-help">
+    <summary>Pathway data format</summary>
+    <p>Edit a copy of the example JSON and load it above. A version 1 file has a <code>title</code> and a <code>steps</code> array. Each step needs an <code>id</code>, <code>enzyme</code>, and <code>equation</code>. The viewer can display a step from those fields alone.</p>
+    <p>Add a <code>delta</code> in kJ/mol for standard ΔG°′. To add animation, supply ordered <code>frames</code> from 0 to 1, with atom IDs mapped to <code>[element, x, y, depth]</code> and bonds given as <code>[atomId, atomId, order]</code>. Layout coordinates use a 620-unit-wide scene centered vertically at zero. Keep the same atom IDs in every frame. Optional <code>profile</code> points describe unitless schematic barrier shapes on the same progress scale. Optional <code>terms</code> hold signed reference-reaction ΔG°′ values.</p>
+    <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the guide’s vertical reference on the molecule drawing.</p>
+    <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
+    <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
+    <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
+    <p>Optional <code>visuals.shapes</code> assigns atom IDs to cutouts. Set <code>ports</code> to pin an attachment to a polygon vertex, or use a <code>backbone</code> shape with a <code>trace</code> of atom IDs to follow the selected bonds. A backbone’s optional <code>collapsedRings</code> declares compact ring views at selected keyframes. A frame can also supply its own layout before a molecule splits. Earlier files with <code>visuals.groups</code> or <code>visuals.molecules</code> still load.</p>
+    </details>
+  </dialog>
+</main>
+<script type="application/json" id="pathway-data"><!-- DATA --></script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const builtIn = JSON.parse(byId("pathway-data").textContent);
+const ui = Object.fromEntries([
+  "app-title", "pathway-title", "subtitle", "load", "reset", "file", "message", "pathway", "enzyme", "equation",
+  "delta", "overall-label", "overall", "compare-label", "compare", "terms-label", "terms-toggle", "ranges-label", "ranges", "atom-tooltip",
+  "canvas", "transport", "prev", "play", "next", "timeline", "scrub", "keyframes", "position", "frame-title", "frame-note",
+  "playback-options", "playback-mode", "representation-options", "molecule-view", "energy-condition", "energy-condition-help",
+  "terms", "term-list", "legend", "sources", "reaction-list", "guide", "settings", "frame-info",
+  "pathway-drawer", "pathway-open", "pathway-close", "settings-open", "settings-close",
+  "reaction-nav", "previous-reaction", "next-reaction",
+].map(id => [id, byId(id)]));
+const state = { data: builtIn, index: 0, progress: 0, playback: null, previousTime: null, plan: null, elapsed: 0 };
+const ctx = ui.canvas.getContext("2d");
+const C = {
+  text: "#263831", muted: "#54645b", net: "#222321",
+  grid: "#e8e1d5", dim: "#918b7d", bond: "#89847a",
+  donor: "#a7502d", acceptor: "#305da7", mechanism: "#2e6051", paper: "#fbf8f1",
+};
+const atoms = {
+  H: ["#59ae9f", 4.6], C: ["#535554", 7.5], N: ["#4f75ba", 8],
+  O: ["#cf665a", 8.8], P: ["#e5a043", 10], S: ["#d2af43", 10.1],
+  Mg: ["#7fac70", 10.4], Cl: ["#70a663", 10], Fe: ["#b97652", 10.1],
+  Na: ["#a28ac5", 10.1], K: ["#9279af", 10.7], Ca: ["#889d71", 10.8],
+};
+const proteinAtoms = { H: atoms.H[0], C: "#363633", N: "#757573", O: "#8d8d89", S: "#696967" };
+const elementNames = {
+  H: "Hydrogen", C: "Carbon", N: "Nitrogen", O: "Oxygen", P: "Phosphorus", S: "Sulfur",
+  Mg: "Magnesium", Cl: "Chlorine", Fe: "Iron", Na: "Sodium", K: "Potassium", Ca: "Calcium",
+};
+let atomHitAreas = [];
+let pointer = null;
+let sceneEnergyScale = 1;
+const energyVersions = new WeakMap();
+const energySymbols = { biochemical: "ΔG°′", chemical: "ΔG°", cellular: "ΔG", "red-cell": "ΔG" };
+function current() {
+  const step = state.data.steps[state.index];
+  const mode = ui["energy-condition"].value;
+  if (mode === "biochemical") return step;
+  let versions = energyVersions.get(step);
+  if (!versions) energyVersions.set(step, versions = {});
+  if (!versions[mode]) {
+    const condition = step.conditions?.[mode];
+    versions[mode] = {
+      ...step, delta: condition?.delta, terms: condition?.terms,
+      coupling: condition?.terms ? step.coupling : undefined,
+      energyNote: condition?.note, energySource: condition?.source, energyContext: condition?.context,
+    };
+  }
+  return versions[mode];
+}
+const lerp = (a, b, f) => a + (b - a) * f;
+const ease = t => t * t * (3 - 2 * t);
+const signed = (x, digits = 1) => (x < 0 ? "−" : x > 0 ? "+" : "") + Math.abs(x).toFixed(digits);
+const finite = value => typeof value === "number" && Number.isFinite(value);
+const string = value => typeof value === "string" && value.trim().length > 0;
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function requireData(condition, error) {
+  if (!condition) throw new Error(error);
+}
+
+function validCollapsedRings(glyph, frames, atoms) {
+  if (glyph.collapsedRings === undefined) return true;
+  const rings = glyph.collapsedRings;
+  return glyph.shape === "backbone" && Array.isArray(rings)
+    && rings.every(ring => ring && Number.isInteger(ring.frame) && frames[ring.frame] && string(ring.label)
+      && Array.isArray(ring.atoms) && ring.atoms.length >= 3 && new Set(ring.atoms).size === ring.atoms.length
+      && ring.atoms.every((id, i) => Object.hasOwn(atoms, id) && frames[ring.frame].bonds.some(([a, b, order]) =>
+        order >= 1 && bondKey(a, b) === bondKey(id, ring.atoms[(i + 1) % ring.atoms.length])))
+      && Array.isArray(ring.hide) && ring.hide.every(id => Object.hasOwn(atoms, id) && !glyph.members.includes(id))
+      && (ring.ports === undefined || ring.ports && typeof ring.ports === "object" && !Array.isArray(ring.ports)
+        && Object.entries(ring.ports).every(([id, vertex]) => glyph.members.includes(id) && ring.atoms.includes(vertex))))
+    && new Set(rings.map(ring => ring.frame)).size === rings.length;
+}
+
+function validate(data) {
+  requireData(data?.version === 1 && string(data.title) && Array.isArray(data.steps)
+    && data.steps.length > 0, "Use a version 1 pathway with a title and at least one step.");
+  const seen = new Set();
+  for (const step of data.steps) {
+    requireData(string(step?.id) && string(step.enzyme) && string(step.equation)
+      && !seen.has(step.id), "Every step needs a unique id, an enzyme, and an equation.");
+    seen.add(step.id);
+    if (step.delta !== undefined) requireData(finite(step.delta), "Invalid ΔG°′ for " + step.id + ".");
+    if (step.energyTrackY !== undefined) requireData(finite(step.energyTrackY), "Invalid energy track position for " + step.id + ".");
+    if (step.conditions !== undefined) {
+      requireData(step.conditions && typeof step.conditions === "object" && !Array.isArray(step.conditions)
+        && Object.entries(step.conditions).every(([mode, entry]) =>
+          ["chemical", "cellular", "red-cell"].includes(mode) && finite(entry?.delta) && string(entry.note)
+          && Array.isArray(entry.source) && entry.source.length === 2 && entry.source.every(string)
+          && (entry.context === undefined || string(entry.context))
+          && (entry.terms === undefined || step.coupling && Array.isArray(entry.terms)
+            && entry.terms.length === step.terms?.length
+            && entry.terms.every(term => Array.isArray(term) && string(term[0]) && finite(term[1]))
+            && Math.abs(entry.terms.reduce((sum, term) => sum + term[1], 0) - entry.delta) < .11)),
+      "Invalid energy conditions for " + step.id + ".");
+    }
+    if (step.terms !== undefined) {
+      requireData(finite(step.delta) && Array.isArray(step.terms) && step.terms.length > 0
+        && step.terms.every(term => Array.isArray(term) && string(term[0]) && finite(term[1]))
+        && Math.abs(step.terms.reduce((sum, term) => sum + term[1], 0) - step.delta) < .11,
+        "The coupling terms must add up to ΔG°′ for " + step.id + ".");
+    }
+    if (step.coupling !== undefined) {
+      const coupling = step.coupling;
+      requireData(coupling && Array.isArray(step.frames) && Array.isArray(step.terms)
+        && finite(coupling.start) && finite(coupling.end)
+        && coupling.start >= 0 && coupling.end <= 1 && coupling.start < coupling.end
+        && Array.isArray(coupling.groups) && coupling.groups.length >= 2
+        && coupling.groups.every(group => string(group?.id) && string(group.label)
+          && Number.isInteger(group.term) && step.terms[group.term]
+          && Array.isArray(group.prefixes) && group.prefixes.length > 0 && group.prefixes.every(string))
+        && new Set(coupling.groups.map(group => group.id)).size === coupling.groups.length
+        && new Set(coupling.groups.map(group => group.term)).size === coupling.groups.length
+        && string(coupling.transfer?.prefix) && coupling.transfer.from !== coupling.transfer.to
+        && (coupling.transfer.start === undefined && coupling.transfer.end === undefined
+          || finite(coupling.transfer.start) && finite(coupling.transfer.end)
+            && coupling.transfer.start >= 0 && coupling.transfer.end <= 1 && coupling.transfer.start < coupling.transfer.end)
+        && [coupling.transfer.from, coupling.transfer.to].every(id => coupling.groups.some(group => group.id === id)),
+        "Invalid molecular coupling data for " + step.id + ".");
+      if (coupling.followers !== undefined) {
+        requireData(Array.isArray(coupling.followers) && coupling.followers.every(item =>
+          string(item?.id) && coupling.groups.some(group => group.id === item.group)
+          && (item.toProtein === undefined || typeof item.toProtein === "boolean")
+          && (item.joins === undefined || typeof item.joins === "boolean")
+          && finite(item.start) && finite(item.end) && item.start >= 0 && item.end <= 1 && item.start < item.end),
+        "Invalid coupling follower for " + step.id + ".");
+      }
+    }
+    if (step.protein !== undefined) {
+      const protein = step.protein;
+      requireData(protein && string(protein.prefix) && string(protein.anchor) && string(protein.label)
+        && protein.anchor.startsWith(protein.prefix) && step.frames?.[0]?.atoms
+        && Object.hasOwn(step.frames[0].atoms, protein.anchor), "Invalid protein anchor for " + step.id + ".");
+    }
+    if (step.profile !== undefined) {
+      for (const curve of [step.profile?.catalyzed, step.profile?.comparison].filter(value => value !== undefined)) {
+        requireData(finite(step.delta) && Array.isArray(curve) && curve.length > 1
+          && curve.every((point, i) => Array.isArray(point) && finite(point[0])
+            && finite(point[1]) && point[1] >= 0 && point[1] <= 1
+            && (i === 0 || point[0] > curve[i - 1][0]))
+          && curve[0][0] === 0 && curve[0][1] === 0 && curve.at(-1)[0] === 1 && curve.at(-1)[1] === 0,
+          "Invalid schematic energy profile for " + step.id + ".");
+      }
+      requireData(Array.isArray(step.profile?.catalyzed), "Add a primary curve before a comparison for " + step.id + ".");
+    }
+    if (step.frames === undefined) continue;
+    const frames = step.frames;
+    requireData(Array.isArray(frames) && frames.length > 1 && frames[0]?.t === 0
+      && frames.at(-1)?.t === 1, "Frames must begin at 0 and end at 1 for " + step.id + ".");
+    const original = frames[0]?.atoms;
+    requireData(original && Object.keys(original).length > 0, "Add atoms to the first frame of " + step.id + ".");
+    if (step.contextFragments !== undefined) {
+      requireData(Array.isArray(step.contextFragments) && step.contextFragments.every(id => Object.hasOwn(original, id)),
+        "Invalid context fragments for " + step.id + ".");
+    }
+    if (step.atomNames !== undefined) {
+      requireData(step.atomNames && typeof step.atomNames === "object" && !Array.isArray(step.atomNames)
+        && Object.entries(step.atomNames).every(([id, name]) => Object.hasOwn(original, id)
+          && (string(name) || Array.isArray(name) && name.length === frames.length && name.every(string))),
+      "Invalid atom hover labels in " + step.id + ".");
+    }
+    for (const [i, frame] of frames.entries()) {
+      requireData(frame && finite(frame.t) && (i === 0 || frame.t > frames[i - 1].t)
+        && frame.atoms && Object.keys(frame.atoms).length === Object.keys(original).length,
+        "Invalid frame order or atom count for " + step.id + ".");
+      for (const [id, atom] of Object.entries(frame.atoms)) {
+        requireData(Object.hasOwn(original, id) && Array.isArray(atom) && /^[A-Z][a-z]?$/.test(atom[0])
+          && atom[0] === original[id][0] && atom.length === 4 && atom.slice(1).every(finite),
+          "Atom identities must stay consistent across frames of " + step.id + ".");
+      }
+      requireData(Array.isArray(frame.bonds) && frame.bonds.every(bond => Array.isArray(bond)
+        && Object.hasOwn(frame.atoms, bond[0]) && Object.hasOwn(frame.atoms, bond[1])
+        && bond[0] !== bond[1] && finite(bond[2]) && bond[2] > 0 && bond[2] <= 3),
+        "Invalid bond in " + step.id + ".");
+      requireData(frame.labels === undefined || Array.isArray(frame.labels)
+        && frame.labels.every(label => Array.isArray(label) && finite(label[0]) && finite(label[1])
+          && string(label[2]) && (label[3] === undefined
+            || label[3] === "@protein" && step.protein
+            || step.coupling?.groups.some(group => group.id === label[3]))), "Invalid molecule label in " + step.id + ".");
+      if (frame.arcs !== undefined) {
+        requireData(i > 0 && frame.arcs && typeof frame.arcs === "object" && !Array.isArray(frame.arcs)
+          && Object.entries(frame.arcs).every(([id, point]) => Object.hasOwn(frame.atoms, id)
+            && Array.isArray(point) && (point.length === 2 || point.length === 4) && point.every(finite)),
+        "Invalid atom entry path in " + step.id + ".");
+      }
+      if (frame.notation !== undefined) {
+        const notation = frame.notation;
+        requireData(notation && typeof notation === "object" && !Array.isArray(notation)
+          && (notation.labels === undefined || notation.labels && typeof notation.labels === "object"
+            && !Array.isArray(notation.labels)
+            && Object.entries(notation.labels).every(([id, text]) => Object.hasOwn(frame.atoms, id) && string(text)))
+          && (notation.orders === undefined || Array.isArray(notation.orders) && notation.orders.every(order =>
+            Array.isArray(order) && order.length === 3 && finite(order[2]) && order[2] > 0 && order[2] <= 3
+            && frame.bonds.some(([a, b]) => bondKey(a, b) === bondKey(order[0], order[1])))),
+        "Invalid skeletal notation in " + step.id + ".");
+      }
+    }
+    for (const visuals of [step.visuals, ...frames.map(frame => frame.visuals)]) {
+      if (visuals === undefined) continue;
+      requireData(visuals && typeof visuals === "object" && !Array.isArray(visuals),
+        "Invalid molecule representations in " + step.id + ".");
+      for (const view of ["shapes", "groups", "molecules"]) {
+        const glyphs = visuals[view];
+        if (glyphs === undefined) continue;
+        requireData(Array.isArray(glyphs) && glyphs.every(glyph => glyph
+          && Array.isArray(glyph.members) && glyph.members.length > 0
+          && glyph.members.every(id => Object.hasOwn(original, id))
+          && Array.isArray(glyph.center) && glyph.center.length > 0
+          && glyph.center.every(id => glyph.members.includes(id))
+          && (glyphShapes.has(glyph.shape) || Array.isArray(glyph.shape)
+            && glyph.shape.length === frames.length && glyph.shape.every(shape => glyphShapes.has(shape)))
+          && (![glyph.shape].flat().includes("backbone") || Array.isArray(glyph.trace)
+            && glyph.trace.length > 0 && new Set(glyph.trace).size === glyph.trace.length
+            && glyph.trace.every(id => glyph.members.includes(id)))
+          && validCollapsedRings(glyph, frames, original)
+          && string(glyph.element)
+          && finite(glyph.size) && glyph.size > 0 && glyph.size <= 200
+          && (glyph.ports === undefined || glyph.ports && typeof glyph.ports === "object" && !Array.isArray(glyph.ports)
+            && Object.entries(glyph.ports).every(([id, index]) => glyph.members.includes(id)
+              && Number.isInteger(index) && index >= 0
+              && [glyph.shape].flat().every(shape => index < (glyphPorts[shape]?.length ?? 0))))
+          && (glyph.name === undefined || string(glyph.name))
+          && (typeof glyph.label === "string" || Array.isArray(glyph.label)
+            && glyph.label.length === frames.length && glyph.label.every(label => typeof label === "string"))),
+        "Invalid " + view + " representation in " + step.id + ".");
+        const members = glyphs.flatMap(glyph => glyph.members);
+        requireData(members.length === Object.keys(original).length && new Set(members).size === members.length,
+          "Assign each atom to one shape in the " + view + " representation for " + step.id + ".");
+      }
+    }
+  }
+}
+
+function buildPathway() {
+  const steps = state.data.steps;
+  const split = state.data.phaseBreak;
+  const phases = Number.isInteger(split) && split > 0 && split < steps.length
+    ? [["Energy investment and cleavage", 0, split], ["Energy payoff · ×2 per glucose", split, steps.length]]
+    : [["Reaction sequence", 0, steps.length]];
+  ui.pathway.replaceChildren();
+  for (const [name, start, end] of phases) {
+    const phase = node("div", undefined, "phase");
+    const list = node("div", undefined, "step-list");
+    for (let index = start; index < end; index += 1) {
+      const step = steps[index];
+      const button = node("button", undefined, "step");
+      button.type = "button";
+      button.setAttribute("aria-label", (index + 1) + ". " + step.enzyme + (step.frames ? ", animated" : ""));
+      button.title = step.enzyme;
+      button.append(node("span", String(index + 1).padStart(2, "0"), "num"));
+      if (step.frames) {
+        const dot = node("span", "●", "available");
+        dot.setAttribute("aria-hidden", "true");
+        button.append(dot);
+      }
+      button.append(node("span", step.enzyme, "tag"));
+      if (step.product) button.append(node("span", step.product, "product"));
+      button.addEventListener("click", () => {
+        ui["pathway-drawer"].close();
+        if (overview.open) openOverviewReaction(index);
+        else selectStep(index);
+      });
+      list.append(button);
+    }
+    phase.append(node("span", name, "phase-label"), list);
+    ui.pathway.append(phase);
+  }
+}
+
+function replacePathway(data) {
+  state.data = data;
+  configureOverview();
+  const energy = ui["energy-condition"];
+  if (energy.value !== "biochemical"
+      && !data.steps.some(step => step.conditions?.[energy.value])
+      && data.steps.some(step => finite(step.delta))) {
+    energy.value = "biochemical";
+  }
+  ui["app-title"].textContent = data.title;
+  ui["pathway-title"].textContent = data.title;
+  ui.subtitle.textContent = data.subtitle || "";
+  document.title = data.title + " Explorer";
+  ui.reset.hidden = data === builtIn;
+  buildPathway();
+  ui["reaction-list"].replaceChildren(...data.steps.map(step => {
+    const item = node("li");
+    item.append(node("strong", step.enzyme), node("p", step.equation));
+    return item;
+  }));
+  selectStep(Math.max(0, data.steps.findIndex(step => step.id === data.defaultStep)));
+}
+
+function selectStep(index) {
+  pause();
+  state.index = index;
+  state.plan = null;
+  state.progress = 0;
+  [...ui.pathway.querySelectorAll("button")].forEach((button, i) => {
+    if (i === index) button.setAttribute("aria-current", "step");
+    else button.removeAttribute("aria-current");
+  });
+  const step = current();
+  ui["frame-info"].open = false;
+  ui.enzyme.textContent = step.enzyme;
+  ui.equation.textContent = step.equation;
+  ui["reaction-nav"].hidden = state.data.steps.length < 2;
+  for (const [id, neighbor] of [["previous-reaction", index - 1], ["next-reaction", index + 1]]) {
+    const button = ui[id];
+    const destination = state.data.steps[neighbor];
+    button.disabled = !destination;
+    button.title = destination ? destination.enzyme : button.getAttribute("aria-label");
+  }
+  ui.transport.hidden = !step.frames;
+  ui["playback-options"].hidden = !step.frames;
+  ui["representation-options"].hidden = !step.frames;
+  buildKeyframeMarkers(step.frames ?? []);
+  updateEnergyDisplay();
+  syncDisplay();
+}
+
+function updateEnergyDisplay() {
+  const step = current();
+  const mode = ui["energy-condition"].value;
+  const available = finite(step.delta);
+  const note = step.energyNote ?? (mode === "biochemical"
+    ? "Standard transformed Gibbs energy with pH buffered near 7. The equation can show protons for species-level bookkeeping."
+    : "This pathway has no value for the selected conditions.");
+  ui["energy-condition-help"].textContent = note;
+  ui.delta.hidden = !available;
+  ui.delta.replaceChildren();
+  ui.delta.title = note;
+  if (available) {
+    const reading = node("div", undefined, "delta-value");
+    reading.append(node("span", energySymbols[mode]),
+      node("span", signed(step.delta), "number" + (step.delta > 0 ? " up" : "")), node("span", "kJ/mol"));
+    ui.delta.append(reading);
+    if (mode === "cellular" || mode === "red-cell") {
+      ui.delta.append(node("small", step.energyContext ?? "Cellular estimate", "delta-context"));
+    }
+  }
+  ui["overall-label"].hidden = !available && !step.profile;
+  ui["term-list"].replaceChildren();
+  const terms = step.terms ? [...step.terms, ["Net reaction", step.delta]] : [];
+  for (const [label, value] of terms) {
+    const direction = value > 0 ? "up" : "down";
+    const term = node("div", undefined, "term");
+    term.append(node("span", label), node("strong", signed(value, 2), direction));
+    ui["term-list"].append(term);
+  }
+  updateOptions();
+  showSources([...(step.energySource ? [step.energySource] : []), ...(step.sources ?? state.data.sources ?? [])]);
+}
+
+function showSources(sources) {
+  ui.sources.replaceChildren();
+  const entries = Array.isArray(sources) ? sources : [];
+  const drawing = current().frames ? [
+    ["Element color reference", "https://jmol.sourceforge.net/jscolors/"],
+    ["IUPAC drawing conventions", "https://publications.iupac.org/pac/pdf/2008/pdf/8002x0277.pdf"],
+  ] : [];
+  for (const item of [...entries, ...drawing]) {
+    if (!Array.isArray(item) || !string(item[0]) || !string(item[1])) continue;
+    let url;
+    try { url = new URL(item[1]); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol)) continue;
+    const link = node("a", item[0]);
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    ui.sources.append(link);
+  }
+}
+
+function updateOptions() {
+  const step = current();
+  const mode = ui["molecule-view"];
+  const view = mode.selectedOptions[0].textContent;
+  const hasGraph = ui.overall.checked && (finite(step.delta) || step.profile);
+  const graphLabel = [
+    finite(step.delta) ? "Gibbs free-energy endpoints" : "",
+    step.profile ? "qualitative mechanism profile" : "",
+  ].filter(Boolean).join(" and ");
+  const canvasLabel = [
+    step.frames ? view + " reaction scene" : "",
+    hasGraph ? graphLabel : "",
+  ].filter(Boolean).join(" and ");
+  ui.canvas.setAttribute("aria-label", canvasLabel || "Reaction overview");
+  ui["compare-label"].hidden = !step.profile?.comparison || !hasGraph;
+  ui["terms-label"].hidden = !step.coupling || !ui.overall.checked;
+  ui["ranges-label"].hidden = !finite(step.delta) || !step.frames && !hasGraph;
+  ui.terms.hidden = !step.terms;
+  const notes = [];
+  if (step.coupling) notes.push("The colored traces show hypothetical reference reactions. Their endpoint changes add up to the net ΔG. The animation depicts direct phosphoryl transfer.");
+  if (finite(step.delta)) notes.push("The energy chart uses one scale per plot. Starting heights are display offsets. The moving dots interpolate between endpoints. A bent guide connects the scene to the chart when their vertical layouts differ.");
+  if (!step.coupling && step.frames && finite(step.delta)) notes.push("The scene follows the net endpoint change as a unit.");
+  if (ui.ranges.checked && finite(step.delta) && (step.frames || hasGraph)) {
+    notes.push("The faint ranges span the start and end levels. Hollow marks show the start, and filled marks show the end. The gray marker shows the net change.");
+  }
+  if (step.frames) notes.push("Atom positions and sizes are schematic. The hydrogens participating in the illustrated transfers are teal.");
+  if (step.frames && mode.value === "skeletal") {
+    notes.push("Carbon vertices and ordinary carbon-bound hydrogens are implied. The drawings show connectivity and selected charges. Stereochemistry is simplified.");
+  }
+  if (step.frames && mode.value === "shapes") {
+    notes.push("Branched carbon backbones show oxygen as red tabs, including the oxygen that links carbon to phosphate. A departing oxygen can become a separate piece, as in water release. Solid rings connect directly to phosphate discs.");
+    if (!shapeLayout(step.visuals)) notes.push("This scene uses its stable bonded fragments where a shape layout is unavailable.");
+  }
+  if (step.protein) notes.push("The gray boundary represents the surrounding protein schematically.");
+  if (step.id === "pfk" && step.coupling) notes.push("The Asp fragment represents the proton-accepting side chain. The released H⁺ marks exchange with the surrounding solution.");
+  if (step.id === "pgk" && step.coupling) notes.push("The ionic species in the PGK equation transfer a phosphoryl group with no net proton exchange.");
+  if (step.profile && hasGraph) {
+    notes.push("The separate mechanism profile shows illustrative barriers and intermediates on a unitless scale. Slider progress follows the authored sequence in the glycolytic direction.");
+    if (ui.compare.checked && step.profile.comparison) notes.push("The dotted comparison illustrates the concept of an enzyme lowering a barrier.");
+  }
+  ui.legend.textContent = notes.join(" ") || "Standard ΔG°′ is the reaction free-energy change under biochemical standard-state conditions.";
+}
+
+function framePair(frames, t) {
+  const right = frames.findIndex(frame => frame.t > t);
+  if (right === -1) return [frames.at(-1), frames.at(-1), 0];
+  const before = frames[Math.max(0, right - 1)];
+  const after = frames[right];
+  return [before, after, ease((t - before.t) / (after.t - before.t))];
+}
+
+function curveHeight(curve, t) {
+  const right = curve.findIndex(pt => pt[0] > t);
+  if (right < 0) return curve.at(-1)[1];
+  const [a, b] = [curve[right - 1], curve[right]];
+  return lerp(a[1], b[1], ease((t - a[0]) / (b[0] - a[0])));
+}
+
+function panelLayout(step, left, top, width, height) {
+  const max = energyMagnitude(step);
+  const baseline = top + height * .49;
+  const reserve = Math.min(100, height * .44);
+  const single = netTrack(step);
+  return { left, top, width, height, baseline,
+    energyScale: step.coupling ? (height - reserve) / max
+      : single ? height * .26 / Math.max(2, max) : height * .285 / Math.max(50, max) };
+}
+
+function energyMagnitude(step) {
+  return Math.max(1, Math.abs(step.delta ?? 0), ...(step.terms ?? []).map(([, value]) => Math.abs(value)));
+}
+
+const reactionFootprints = new WeakMap();
+const fittedPanels = new WeakMap();
+const netTrack = step => Boolean(step.frames && !step.coupling && finite(step.delta));
+
+function reactionFootprint(step) {
+  const previous = reactionFootprints.get(step.frames);
+  if (previous) return previous;
+  const unitPanel = { left: 0, width: 0, baseline: 0, atomScale: 1, centerX: 0, energyScale: 0, proteinShift: 0 };
+  const samples = [];
+  let left = Infinity, right = -Infinity;
+  for (const [index, frame] of step.frames.entries()) {
+    const next = step.frames[index + 1];
+    // Use the same paths as playback, including extrema between keyframes.
+    const count = next ? 16 : 1;
+    for (let i = 0; i < count; i += 1) {
+      const progress = next ? lerp(frame.t, next.t, i / count) : frame.t;
+      const scene = sampleReactionScene(step, unitPanel, progress);
+      let top = Infinity, bottom = -Infinity;
+      const include = (x, y, rx, ry = rx) => {
+        left = Math.min(left, x - rx);
+        right = Math.max(right, x + rx);
+        top = Math.min(top, y - ry);
+        bottom = Math.max(bottom, y + ry);
+      };
+      for (const [id, atom] of scene.positions) {
+        const radius = (atoms[atom.element] ?? atoms.C)[1] + 2;
+        include(atom.x, atom.y, radius);
+        if (step.contextFragments?.includes(id)) include(atom.x + 11, atom.y - 12, 20);
+        if (id === step.protein?.anchor) include(atom.x + 14, atom.y - 9, 12, 7);
+      }
+      for (const glyph of sceneGlyphs(scene, "shapes") ?? stableFragments(step)) {
+        const ring = ringCollapse(glyph, scene);
+        if (ring) {
+          for (const { x, y } of ringFace(ring, scene).points) include(x, y, 2);
+        }
+        const shape = Array.isArray(glyph.shape) ? glyph.shape[scene.frameIndex] : glyph.shape;
+        if (shape === "backbone") continue;
+        const centers = glyph.center.map(id => scene.positions.get(id));
+        const x = centers.reduce((sum, point) => sum + point.x, 0) / centers.length;
+        const y = centers.reduce((sum, point) => sum + point.y, 0) / centers.length;
+        const width = shape === "pill" || shape === "fused" ? 1.25 * glyph.size : glyph.size;
+        include(x, y, width + 2, glyph.size + 2);
+      }
+      for (const [, y] of scene.labels) {
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+      samples.push({ progress, top, bottom });
+    }
+  }
+  const footprint = { left, right, samples };
+  reactionFootprints.set(step.frames, footprint);
+  return footprint;
+}
+
+function fitUncoupledScene(step, panel) {
+  const { width, height, top, energyScale } = panel;
+  const key = [width, height, top, energyScale].join(":");
+  const cached = fittedPanels.get(step);
+  if (cached?.key === key) return { ...cached.value };
+
+  const { left, right, samples } = reactionFootprint(step);
+  const sidePadding = Math.min(42, width * .055);
+  const topPadding = Math.max(19, height * .025);
+  const bottomPadding = Math.max(30, height * .04);
+  const maxScale = (width - sidePadding * 2) / Math.max(1, right - left);
+  const shifts = samples.map(({ progress }) => moleculeOffset(step, "", progress, energyScale));
+
+  function baselineRange(scale) {
+    let highest = Infinity, lowest = -Infinity;
+    for (const [i, sample] of samples.entries()) {
+      highest = Math.min(highest, sample.top * scale + shifts[i]);
+      lowest = Math.max(lowest, sample.bottom * scale + shifts[i]);
+    }
+    return { min: top + topPadding - highest, max: top + height - bottomPadding - lowest };
+  }
+
+  let lower = 0, upper = maxScale;
+  const widest = baselineRange(upper);
+  if (widest.min <= widest.max) {
+    lower = upper;
+  } else {
+    for (let i = 0; i < 18; i += 1) {
+      const trial = (lower + upper) / 2;
+      const range = baselineRange(trial);
+      if (range.min <= range.max) lower = trial;
+      else upper = trial;
+    }
+  }
+  const atomScale = Math.max(.1, lower);
+  const { min, max } = baselineRange(atomScale);
+  const baseline = min <= max ? (min + max) / 2 : panel.baseline;
+  const referenceY = netTrack(step) ? (step.energyTrackY ?? 0) * atomScale : 0;
+  const value = { ...panel, baseline, atomScale, referenceY, centerX: (left + right) / 2, proteinShift: 0 };
+  fittedPanels.set(step, { key, value });
+  return { ...value };
+}
+
+function fitMoleculeScale(step, panel) {
+  if (!step.frames) return { ...panel, atomScale: 1, centerX: 310, proteinShift: 0 };
+  if (!step.coupling) return fitUncoupledScene(step, panel);
+  const { width, height, baseline, top } = panel;
+  let verticalFit = height / (step.protein ? 340 : 270);
+  if (step.protein) {
+    const highestAnchor = Math.min(...step.frames.map(frame => frame.atoms[step.protein.anchor][2]));
+    const clearance = Math.min(32, height * .08);
+    verticalFit = Math.min(verticalFit, (baseline - top - clearance) / Math.max(1, 14 - highestAnchor));
+  }
+  const atomScale = Math.max(.1, Math.min(2.45, (width - Math.min(width * .09, 84)) / 620, verticalFit));
+  const captionHeight = Math.max(11, Math.min(21, 13 * atomScale));
+  let energyScale = panel.energyScale;
+  const uplifts = [];
+  for (const group of step.coupling?.groups ?? []) {
+    const delta = step.terms[group.term][1];
+    if (delta === 0) continue;
+    let upper = 0;
+    let lower = 0;
+    for (const frame of step.frames) {
+      for (const [id, [element, , y]] of Object.entries(frame.atoms)) {
+        if (!group.prefixes.some(prefix => id.startsWith(prefix)) && !id.startsWith(step.coupling.transfer.prefix)) continue;
+        const [, radius] = atoms[element] ?? atoms.C;
+        upper = Math.max(upper, (radius - y) * atomScale);
+        lower = Math.max(lower, (y + radius) * atomScale);
+      }
+      for (const [, y, , id] of frame.labels ?? []) {
+        if (id === group.id) lower = Math.max(lower, y * atomScale + captionHeight);
+      }
+    }
+    const headroom = baseline - top - upper;
+    const footroom = top + height - baseline - lower;
+    energyScale = Math.min(energyScale, 2 * Math.max(0, Math.min(headroom, footroom) - 28) / Math.abs(delta));
+    if (delta > 0) uplifts.push({ delta, upper });
+  }
+  let proteinShift = 0;
+  if (step.protein && uplifts.length) {
+    const residue = Object.entries(step.frames[0].atoms).filter(([id]) => id.startsWith(step.protein.prefix));
+    const topOfResidue = Math.min(...residue.map(([, [element, , y]]) => y - (atoms[element] ?? atoms.C)[1]));
+    const bottomOfResidue = Math.max(...residue.map(([, [element, , y]]) => y + (atoms[element] ?? atoms.C)[1]));
+    const approachingTop = baseline - Math.max(...uplifts.map(({ delta, upper }) => delta * energyScale / 2 + upper));
+    const desiredShift = approachingTop - (baseline + bottomOfResidue * atomScale) - Math.max(8, 7 * atomScale);
+    const anchorY = step.frames[0].atoms[step.protein.anchor][2];
+    // Leave room for the visible boundary and the tether above the anchor atom.
+    const boundaryClearance = Math.min(32, height * .08) + 14 * atomScale;
+    const upperLimit = Math.max(top + 16 - (baseline + topOfResidue * atomScale),
+      top + boundaryClearance - (baseline + anchorY * atomScale));
+    proteinShift = Math.min(0, Math.max(upperLimit, desiredShift));
+  }
+  return { ...panel, atomScale, energyScale, proteinShift, centerX: 310, referenceY: 0 };
+}
+
+function intervalProgress(progress, start, end) {
+  return ease(Math.max(0, Math.min(1, (progress - start) / (end - start))));
+}
+
+function transferProgress(step, progress) {
+  if (!step.coupling) return ease(progress);
+  const { start, end } = step.coupling;
+  return intervalProgress(progress, start, end);
+}
+
+function groupEnergy(step, id) {
+  const group = step.coupling?.groups.find(item => item.id === id);
+  return group ? step.terms[group.term][1] : 0;
+}
+
+function energyOffset(step, delta, progress, scale = sceneEnergyScale) {
+  return -scale * delta * transferProgress(step, progress);
+}
+
+function referenceOffset(step, delta, progress, scale = sceneEnergyScale) {
+  return scale * delta / 2 + energyOffset(step, delta, progress, scale);
+}
+
+function moleculeOffset(step, atomId, progress, scale = sceneEnergyScale) {
+  if (!step.coupling) return netTrack(step)
+    ? referenceOffset(step, step.delta, progress, scale) : 0;
+  const { groups, transfer, followers } = step.coupling;
+  const follower = followers?.find(item => item.id === atomId);
+  if (follower) {
+    const attachment = intervalProgress(progress, follower.start, follower.end);
+    const share = follower.joins ? attachment : 1 - attachment;
+    return share * referenceOffset(step, groupEnergy(step, follower.group), progress, scale);
+  }
+  if (atomId.startsWith(transfer.prefix)) {
+    const blend = intervalProgress(progress, transfer.start ?? step.coupling.start, transfer.end ?? step.coupling.end);
+    const parent = lerp(groupEnergy(step, transfer.from), groupEnergy(step, transfer.to), blend);
+    return referenceOffset(step, parent, progress, scale);
+  }
+  const group = groups.find(item => item.prefixes.some(prefix => atomId.startsWith(prefix)));
+  return group ? referenceOffset(step, step.terms[group.term][1], progress, scale) : 0;
+}
+
+function label(value, x, y, color = C.muted, size = 12, align = "left", weight = 500) {
+  ctx.font = weight + " " + size + "px system-ui, sans-serif";
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.fillText(value, x, y);
+}
+
+function boundedLabel(value, x, y, maxWidth, color) {
+  ctx.font = "620 11px system-ui, sans-serif";
+  if (ctx.measureText(value).width > maxWidth) {
+    while (value.length && ctx.measureText(value + "…").width > maxWidth) value = value.slice(0, -1);
+    value = value ? value.trimEnd() + "…" : "";
+  }
+  label(value, x, y, color, 11, "left", 620);
+}
+
+function dot(x, y, r, fill, border) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1.5; ctx.stroke(); }
+}
+
+function line(x1, y1, x2, y2, color, width = 1) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+function guide(x1, x2, y, color, endY = y) {
+  if (x2 <= x1) return;
+  ctx.save();
+  ctx.globalAlpha = .44;
+  ctx.setLineDash([6, 5]);
+  line(x1, y, x2, endY, color, 1.15);
+  ctx.restore();
+}
+
+function couplingTerms(step) {
+  return (step.coupling?.groups ?? []).map(group => {
+    const [name, value] = step.terms[group.term];
+    return { group, name, value, color: value < 0 ? C.donor : C.acceptor };
+  });
+}
+
+function termTraces(step) {
+  if (!ui["terms-toggle"].checked) return [];
+  const colors = new Set();
+  return couplingTerms(step).map(term => {
+    const dash = colors.has(term.color) ? [7, 3] : [];
+    colors.add(term.color);
+    return { ...term, dash };
+  });
+}
+
+function drawRangeMarker(x, start, end, color) {
+  ctx.save();
+  ctx.globalAlpha = .62;
+  line(x, start, x, end, color, 1.25);
+  dot(x, start, 3.4, C.paper, color);
+  dot(x, end, 3.4, color);
+  ctx.restore();
+}
+
+function drawMoleculeRanges(step, panel, offset) {
+  const { left, width, baseline, atomScale, energyScale } = panel;
+  const transfer = step.coupling?.transfer;
+  if (!transfer && !netTrack(step)) return;
+  const endpoints = [step.frames[0], step.frames.at(-1)];
+  const owners = [transfer?.from, transfer?.to];
+  const ranges = transfer ? couplingTerms(step) : [{ value: step.delta, color: step.delta < 0 ? C.donor : C.acceptor }];
+  for (const { group, value, color } of ranges) {
+    const start = baseline + (panel.referenceY ?? 0) + referenceOffset(step, value, 0, energyScale);
+    const end = baseline + (panel.referenceY ?? 0) + referenceOffset(step, value, 1, energyScale);
+    if (Math.abs(end - start) < 7) continue;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const [index, frame] of endpoints.entries()) {
+      for (const [id, [element, x]] of Object.entries(frame.atoms)) {
+        const assigned = group ? group.prefixes.some(prefix => id.startsWith(prefix))
+          || owners[index] === group.id && id.startsWith(transfer.prefix) : !step.protein || !id.startsWith(step.protein.prefix);
+        if (!assigned) continue;
+        const radius = (atoms[element] ?? atoms.C)[1];
+        minX = Math.min(minX, offset + (x - radius) * atomScale);
+        maxX = Math.max(maxX, offset + (x + radius) * atomScale);
+      }
+    }
+    const padding = Math.max(12, 11 * atomScale);
+    const laneLeft = Math.max(left + 10, minX - padding);
+    const laneRight = Math.min(left + width - 10, maxX + padding);
+    if (laneRight - laneLeft < 12) continue;
+    const shade = ctx.createLinearGradient(laneLeft, 0, laneRight, 0);
+    shade.addColorStop(0, color + "00");
+    shade.addColorStop(.15, color + "29");
+    shade.addColorStop(.85, color + "29");
+    shade.addColorStop(1, color + "00");
+    ctx.fillStyle = shade;
+    ctx.fillRect(laneLeft, Math.min(start, end), laneRight - laneLeft, Math.abs(end - start));
+    const onLeft = (minX + maxX) / 2 < left + width / 2;
+    const markerX = onLeft ? laneLeft + 5 : laneRight - 5;
+    drawRangeMarker(markerX, start, end, color);
+    if (Math.abs(end - start) >= 28 && laneRight - laneLeft >= 95) {
+      label(signed(value) + " kJ/mol", markerX + (onLeft ? 8 : -8), (start + end) / 2,
+        color, 11, onLeft ? "left" : "right", 650);
+    }
+  }
+}
+
+function drawCurve(xAt, yAt, color, thickness, dash = []) {
+  ctx.setLineDash(dash);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thickness;
+  ctx.beginPath();
+  for (let i = 0; i <= 100; i += 1) {
+    const t = i / 100;
+    if (i) ctx.lineTo(xAt(t), yAt(t));
+    else ctx.moveTo(xAt(t), yAt(t));
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function plotLayout(step, left, top, width, height) {
+  const numerical = finite(step.delta);
+  const mechanismHeight = step.profile ? numerical ? Math.min(170, Math.max(86, height * .29)) : height : 0;
+  const mechanismTop = top + height - mechanismHeight;
+  const yMin = top + 38 + 15 * couplingTerms(step).length;
+  const yMax = Math.max(yMin + 12, mechanismTop - 29);
+  const baseline = (yMin + yMax) / 2;
+  return { left, top, width, numerical, mechanismHeight, mechanismTop, yMin, yMax, baseline,
+    energyScale: (yMax - yMin - 8) / energyMagnitude(step) };
+}
+
+function drawEnergyEndpoints(step, panel) {
+  const { left, top, width, baseline, yMin, yMax, energyScale } = panel;
+  const x0 = left + 33;
+  const x1 = left + width - 20;
+  const xAt = t => lerp(x0, x1, t);
+  const x = xAt(state.progress);
+  const series = [
+    { name: "Net ΔG", value: step.delta, color: C.net, dash: [3, 4] },
+    ...termTraces(step),
+  ];
+  const wide = width >= 255;
+  const compact = width < 185;
+  label(wide ? "Gibbs free energy" : compact ? "ΔG" : "ΔG · kJ/mol", left + 17, top + 17, C.text, 14, "left", 650);
+  label(wide ? "kJ/mol · autoscaled" : compact ? "kJ/mol" : "Autoscaled", x1, top + 17, C.muted, 10, "right");
+  line(x0, yMin, x0, yMax, C.dim);
+  line(x0, yMax, x1, yMax, C.dim);
+  label(compact ? "Start" : "Reactants", x0, yMax + 13, C.muted, 11, "left");
+  label(compact ? "End" : "Products", x1, yMax + 13, C.muted, 11, "right");
+  const points = [];
+  for (const [i, { name, value, color, dash }] of series.entries()) {
+    const row = top + 34 + i * 15;
+    ctx.setLineDash(dash);
+    line(left + 18, row, left + 31, row, color, 2);
+    ctx.setLineDash([]);
+    boundedLabel(name, left + 37, row, Math.max(0, x1 - left - 88), color);
+    label(signed(value, 2), x1, row, color, 11, "right", 680);
+    const yAt = t => baseline + referenceOffset(step, value, t, energyScale);
+    const start = yAt(0), end = yAt(1);
+    if (i === 0 && ui.ranges.checked && Math.abs(end - start) >= 7) {
+      const rail = x1 + 11;
+      ctx.fillStyle = C.net + "1a";
+      ctx.fillRect(rail - 4, Math.min(start, end), 8, Math.abs(end - start));
+      drawRangeMarker(rail, start, end, C.net);
+    }
+    if (step.frames && (i > 0 || netTrack(step))) guide(left + 2, x, yAt(state.progress), color);
+    if (step.frames) drawCurve(xAt, yAt, color, 1.9, dash);
+    dot(x0, start, 3, C.paper, color);
+    dot(x1, end, 3, color);
+    if (step.frames) points.push({ y: yAt(state.progress), color });
+  }
+  for (const { y, color } of points) dot(x, y, 4.4, color, C.paper);
+}
+
+function drawMechanismProfile(profile, panel, progress) {
+  const { left, width, numerical, mechanismTop: top, mechanismHeight: height } = panel;
+  const x0 = left + 33;
+  const x1 = left + width - 20;
+  const baseline = top + height - 22;
+  const span = Math.max(8, baseline - top - 31);
+  const xAt = t => lerp(x0, x1, t);
+  const yAt = (curve, t) => baseline - span * curveHeight(curve, t);
+  if (numerical) line(left, top, left + width, top, C.grid);
+  label(width >= 220 ? "Mechanism profile" : "Mechanism", left + 17, top + 16, C.text, 13, "left", 650);
+  if (width >= 169) label("Qualitative", x1, top + 16, C.muted, 10, "right");
+  const comparison = ui.compare.checked && profile.comparison;
+  if (comparison) drawCurve(xAt, t => yAt(comparison, t), C.dim, 1.5, [2, 4]);
+  drawCurve(xAt, t => yAt(profile.catalyzed, t), C.mechanism, 2.2);
+  for (const [i, [t, height]] of profile.catalyzed.entries()) {
+    const next = profile.catalyzed[i + 1];
+    if (i > 0 && next && height < profile.catalyzed[i - 1][1] && height < next[1]) {
+      dot(xAt(t), yAt(profile.catalyzed, t), 2.8, C.paper, C.mechanism);
+    }
+  }
+  dot(xAt(progress), yAt(profile.catalyzed, progress), 4.5, C.mechanism, C.paper);
+  const footer = width >= 224 ? "Dotted · illustrative enzyme-free barrier" : "Dotted · comparison";
+  label(comparison ? footer : "Reaction progress",
+    (x0 + x1) / 2, baseline + 12, C.muted, 10, "center");
+}
+
+const bondKey = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a]);
+function drawBond(from, to, order, color, scale, width = 2.9) {
+  if (order <= .025) return;
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  const thickness = Math.max(1.4, width * scale);
+  const alpha = ctx.globalAlpha;
+  function stroke(shift, opacity, dashed = false) {
+    if (opacity <= .01) return;
+    const dx = (to.y - from.y) / length * shift;
+    const dy = (from.x - to.x) / length * shift;
+    ctx.globalAlpha = alpha * opacity;
+    ctx.lineCap = dashed ? "round" : "butt";
+    ctx.setLineDash(dashed ? [2.3 * scale, 3.2 * scale] : []);
+    line(from.x + dx, from.y + dy, to.x + dx, to.y + dy, color, thickness);
+  }
+  ctx.save();
+  if (order < 1) {
+    const solid = intervalProgress(order, .76, 1);
+    const opacity = .18 + order * .82;
+    stroke(0, opacity * (1 - solid), true);
+    stroke(0, opacity * solid);
+  } else {
+    const secondary = intervalProgress(order, 1, 1.5);
+    const offset = 2.65 * scale * secondary;
+    const solid = intervalProgress(order, 1.5, 2);
+    stroke(-offset, 1);
+    stroke(offset, secondary * (1 - solid), true);
+    stroke(offset, secondary * solid);
+    stroke(0, Math.max(0, order - 2));
+  }
+  ctx.restore();
+}
+
+function drawProtein(protein, anchor, panel, scale, showLabel) {
+  const { left, top, width } = panel;
+  const { x, y } = anchor;
+  const spread = Math.min(width * .32, scale * 206);
+  const near = Math.max(left, x - spread);
+  const far = Math.min(left + width, x + spread * 1.1);
+  const anchorDepth = Math.max(0, y - top);
+  const seam = top + Math.max(anchorDepth * .56, anchorDepth - 14 * scale);
+  const neck = Math.min(22 * scale, spread * .36);
+  const reach = seam - top;
+  const inset = Math.min(10 * scale, reach * .4);
+  const rounding = Math.min(scale, reach * .2);
+  ctx.beginPath();
+  ctx.moveTo(near, top);
+  ctx.bezierCurveTo(near + spread * .15, top + reach * .62, x - neck * 2.4, top + reach * .28,
+    x - neck, seam - inset);
+  ctx.quadraticCurveTo(x - neck * .55, seam + 4 * rounding, x, seam);
+  ctx.bezierCurveTo(x + neck * .78, seam + 3 * rounding, x + neck * .78, top + reach * .48,
+    x + spread * .5, top + reach * .33);
+  ctx.quadraticCurveTo(far - spread * .12, top + reach * .26, far, top);
+  ctx.closePath();
+  ctx.fillStyle = "#e1dfda";
+  ctx.fill();
+  line(x, seam - 1, x, y, "#8a8984", Math.max(1.4, 2.5 * scale));
+  if (showLabel) label(protein.label, x + 11 * scale, y - 8 * scale, C.muted, Math.max(10, 10.5 * scale), "left", 600);
+}
+
+function arcCoordinate(from, to, arc, axis, t) {
+  if (!arc) return lerp(from, to, t);
+  const a = lerp(from, arc[axis], t);
+  if (arc.length === 2) return lerp(a, lerp(arc[axis], to, t), t);
+  const b = lerp(arc[axis], arc[axis + 2], t);
+  const c = lerp(arc[axis + 2], to, t);
+  return lerp(lerp(a, b, t), lerp(b, c, t), t);
+}
+
+function sampleReactionScene(step, panel, progress) {
+  const { left, width, baseline, atomScale: scale, proteinShift } = panel;
+  const offset = left + width / 2 - panel.centerX * scale;
+  const [before, after, ratio] = framePair(step.frames, progress);
+  const selected = ratio > .52 ? after : before;
+  const positions = new Map();
+  for (const [id, from] of Object.entries(before.atoms)) {
+    const to = after.atoms[id];
+    const arc = before === after ? undefined : after.arcs?.[id];
+    const x = arcCoordinate(from[1], to[1], arc, 0, ratio);
+    const y = arcCoordinate(from[2], to[2], arc, 1, ratio);
+    const follower = step.coupling?.followers?.find(item => item.id === id && item.toProtein);
+    const environment = step.protein && id.startsWith(step.protein.prefix) ? 1
+      : follower ? intervalProgress(progress, follower.start, follower.end) : 0;
+    positions.set(id, {
+      element: from[0], x: offset + x * scale,
+      y: baseline + y * scale + moleculeOffset(step, id, progress, panel.energyScale) + environment * proteinShift,
+      z: lerp(from[3], to[3], ratio),
+      protein: Boolean(step.protein && id.startsWith(step.protein.prefix)),
+    });
+  }
+  const entries = new Map();
+  for (const [a, b, order] of before.bonds) entries.set(bondKey(a, b), [a, b, order, 0]);
+  for (const [a, b, order] of after.bonds) {
+    const key = bondKey(a, b);
+    if (!entries.has(key)) entries.set(key, [a, b, 0, order]);
+    else entries.get(key)[3] = order;
+  }
+  const bonds = [...entries.values()].map(([a, b, start, end]) => ({ a, b, start, end, order: lerp(start, end, ratio) }));
+  let labels = selected.labels;
+  if (before.labels?.length === after.labels?.length) {
+    labels = labels?.map(([x, y, text, group], i) => [
+      lerp(before.labels[i][0], after.labels[i][0], ratio),
+      lerp(before.labels[i][1], after.labels[i][1], ratio), text, group,
+    ]);
+  }
+  return { step, panel, progress, scale, offset, positions, bonds, labels: labels ?? [],
+    before, after, selected, ratio, frameIndex: step.frames.indexOf(selected) };
+}
+
+function drawSceneLabels(scene, view) {
+  const { step, panel, scale, offset, progress } = scene;
+  const { left, width, baseline, proteinShift } = panel;
+  const placed = [];
+  const glyphs = sceneGlyphs(scene, view);
+  const printed = new Set(glyphs?.map(glyph => Array.isArray(glyph.label) ? glyph.label[scene.frameIndex] : glyph.label));
+  for (const glyph of glyphs ?? []) {
+    const ring = ringCollapse(glyph, scene);
+    if (ring?.amount >= .66) printed.add(ring.label);
+  }
+  const size = Math.max(11, Math.min(21, 13 * scale));
+  ctx.font = "650 " + size + "px system-ui, sans-serif";
+  for (const [x, y, text, group] of scene.labels) {
+    if (group !== "@protein" && printed.has(text)) continue;
+    const term = groupEnergy(step, group);
+    const caption = term ? (term < 0 ? "↓ " : "↑ ") + text : text;
+    const half = ctx.measureText(caption).width / 2;
+    const center = Math.max(left + half + 4, Math.min(left + width - half - 4, offset + x * scale));
+    const energy = netTrack(step) ? moleculeOffset(step, "", progress, panel.energyScale)
+      : group === "@protein" ? proteinShift : referenceOffset(step, term, progress, panel.energyScale);
+    let row = baseline + y * scale + energy;
+    while (placed.some(other => Math.abs(other.y - row) < size + 2
+      && Math.abs(other.x - center) < other.half + half + 4)) row += size + 2;
+    placed.push({ x: center, y: row, half });
+    label(caption, center, row, term < 0 ? C.donor : term > 0 ? C.acceptor : C.text, size, "center", 650);
+  }
+}
+
+/* MOLECULE RENDERERS */
+
+function drawScene(step, panel, plot, stacked) {
+  const view = overview.open ? "shapes" : ui["molecule-view"].value;
+  const { left, width, baseline } = panel;
+  const scene = sampleReactionScene(step, panel, state.progress);
+  if (ui.ranges.checked && !overview.open) drawMoleculeRanges(step, panel, scene.offset);
+  if (step.protein) {
+    const proteinGlyph = sceneGlyphs(scene, view)?.find(glyph => glyph.members.includes(step.protein.anchor));
+    drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale,
+      !proteinGlyph?.label);
+  }
+  if (plot?.numerical) {
+    if (netTrack(step)) {
+      const right = Math.max(left, ...[...scene.positions.values()].filter(point => !point.protein).map(point => point.x)) + 16 * scene.scale;
+      const y = baseline + panel.referenceY + referenceOffset(step, step.delta, scene.progress, panel.energyScale);
+      const end = left + width - (stacked ? 14 : 0);
+      const chartY = plot.baseline + referenceOffset(step, step.delta, scene.progress, plot.energyScale);
+      if (!stacked && Math.abs(chartY - y) > 1 && end > right) {
+        const bend = end - Math.min(74, (end - right) / 2);
+        guide(right, bend, y, C.net);
+        guide(bend, end, y, C.net, chartY);
+      } else guide(right, end, y, C.net);
+    }
+    for (const { group, value, color } of termTraces(step)) {
+      const offsetY = referenceOffset(step, value, scene.progress, panel.energyScale);
+      const members = [...scene.positions].filter(([id]) => group.prefixes.some(prefix => id.startsWith(prefix)));
+      const right = Math.max(left, ...members.map(([, point]) => point.x)) + 14 * scene.scale;
+      guide(right, left + width - (stacked ? 14 : 0), baseline + offsetY, color);
+    }
+  }
+  moleculeRenderers[view](scene);
+  drawCarbonTrace(scene, view);
+  drawSceneLabels(scene, view);
+}
+
+function draw() {
+  const step = current();
+  const width = ui.canvas.clientWidth;
+  const height = ui.canvas.clientHeight;
+  if (!width || !height) return;
+  atomHitAreas = [];
+  const graph = !overview.open && ui.overall.checked && Boolean(finite(step.delta) || step.profile);
+  const both = graph && Boolean(step.frames);
+  const stacked = both && width < 750 && height > 400;
+  const chartWidth = both && !stacked ? Math.min(390, Math.max(width * .24, Math.min(264, width * .44))) : width;
+  const sceneWidth = both && !stacked ? width - chartWidth : width;
+  const sceneHeight = stacked ? Math.max(height * .54, height - 385) : height;
+  const plot = graph ? plotLayout(step, both && !stacked ? sceneWidth : 0,
+    stacked ? sceneHeight : 0, chartWidth, stacked ? height - sceneHeight : height) : null;
+  const scenePanel = panelLayout(step, 0, 0, sceneWidth, sceneHeight);
+  const alignLevels = plot?.numerical && both && !stacked;
+  if (alignLevels && step.coupling) {
+    scenePanel.baseline = plot.baseline;
+    scenePanel.energyScale = Math.min(scenePanel.energyScale, plot.energyScale);
+  }
+  const scene = fitMoleculeScale(step, scenePanel);
+  if (alignLevels) {
+    plot.energyScale = Math.min(plot.energyScale, scene.energyScale);
+    const halfTravel = energyMagnitude(step) * plot.energyScale / 2;
+    const firstLevel = plot.yMin + 4 + halfTravel;
+    const lastLevel = plot.yMax - 4 - halfTravel;
+    plot.baseline = Math.max(firstLevel, Math.min(lastLevel, scene.baseline + scene.referenceY));
+  }
+  sceneEnergyScale = scene.energyScale;
+  const pixel = window.devicePixelRatio || 1;
+  if (ui.canvas.width !== Math.round(width * pixel) || ui.canvas.height !== Math.round(height * pixel)) {
+    ui.canvas.width = Math.round(width * pixel);
+    ui.canvas.height = Math.round(height * pixel);
+  }
+  ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  if (step.frames) drawScene(step, scene, plot, stacked);
+  if (graph) {
+    if (both) {
+      if (stacked) line(0, plot.top, width, plot.top, C.grid);
+      else line(plot.left, 0, plot.left, height, C.grid);
+    }
+    if (plot.numerical) drawEnergyEndpoints(step, plot);
+    if (step.profile) drawMechanismProfile(step.profile, plot, state.progress);
+  }
+  if (!step.frames && !graph) label("This step has an equation and pathway context.", 17, 52, C.muted, 13);
+  showAtomTooltip();
+}
+
+function pointedAtom() {
+  return pointer && atomHitAreas.findLast(({ x, y, r }) => Math.hypot(pointer.x - x, pointer.y - y) <= r + 3);
+}
+
+function showAtomTooltip() {
+  const hit = pointedAtom();
+  const tooltip = ui["atom-tooltip"];
+  tooltip.hidden = !hit;
+  if (!hit) return;
+  const origin = carbonOrigin(hit.id);
+  tooltip.textContent = hit.description + (origin && origin === overview.pin ? " · from glucose C" + origin : "");
+  tooltip.style.left = Math.max(4, Math.min(ui.canvas.clientWidth - tooltip.offsetWidth - 4,
+    hit.x + hit.r + 7)) + "px";
+  tooltip.style.top = Math.max(4, hit.y - tooltip.offsetHeight - 5) + "px";
+}
+
+function buildKeyframeMarkers(frames) {
+  ui.keyframes.replaceChildren(...frames.map((frame, index) => {
+    const marker = node("button", undefined, "keyframe-marker");
+    marker.type = "button";
+    marker.dataset.progress = frame.t;
+    marker.style.left = (frame.t * 100) + "%";
+    marker.title = (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
+    marker.setAttribute("aria-label", marker.title);
+    marker.addEventListener("click", () => seekProgress(frame.t));
+    return marker;
+  }));
+}
+
+function syncDisplay() {
+  const step = current();
+  ui.scrub.value = Math.round(state.progress * 1000);
+  ui.position.value = Math.round(state.progress * 100) + "%";
+  ui.timeline.style.setProperty("--track-fill", (state.progress * 100) + "%");
+  let markerTitle = "";
+  for (const marker of ui.keyframes.children) {
+    const active = Math.abs(Number(marker.dataset.progress) - state.progress) < .0005;
+    if (active) {
+      marker.setAttribute("aria-current", "step");
+      markerTitle = marker.title;
+    } else if (marker.hasAttribute("aria-current")) marker.removeAttribute("aria-current");
+  }
+  ui.scrub.setAttribute("aria-valuetext", markerTitle || ui.position.value);
+  ui.prev.disabled = state.progress <= 0;
+  ui.next.disabled = state.progress >= 1;
+  if (step.frames) {
+    const [frame] = framePair(step.frames, state.progress);
+    ui["frame-title"].textContent = frame.title || "Reaction progress";
+    ui["frame-note"].textContent = frame.note || step.summary || "";
+  } else {
+    ui["frame-title"].textContent = "Pathway overview";
+    ui["frame-note"].textContent = step.summary || "";
+  }
+  ui["frame-title"].title = ui["frame-note"].textContent;
+  draw();
+  syncOverview();
+}
+
+function pause() {
+  if (state.playback !== null) cancelAnimationFrame(state.playback);
+  state.playback = null;
+  state.previousTime = null;
+  ui.play.textContent = "Play";
+}
+
+function seekProgress(progress) {
+  pause();
+  state.plan = null;
+  state.progress = progress;
+  syncDisplay();
+}
+
+const MORPH_DURATION = 6600;
+const KEYFRAME_HOLD = 550;
+
+function makePlaybackPlan(frames, mode) {
+  const eased = mode === "keyframes";
+  const stops = eased ? frames.map(frame => frame.t) : [0, 1];
+  const segments = [];
+  let time = 0;
+  for (let i = 1; i < stops.length; i += 1) {
+    const from = stops[i - 1];
+    const to = stops[i];
+    const duration = (to - from) * MORPH_DURATION;
+    segments.push({ from, to, start: time, end: time + duration });
+    time += duration;
+    if (eased && to < 1) {
+      segments.push({ from: to, to, start: time, end: time + KEYFRAME_HOLD });
+      time += KEYFRAME_HOLD;
+    }
+  }
+  return { segments, eased, duration: time };
+}
+
+function progressAtTime(plan, time) {
+  const segment = plan.segments.find(item => time < item.end);
+  if (!segment) return 1;
+  if (segment.from === segment.to) return segment.to;
+  const fraction = (time - segment.start) / (segment.end - segment.start);
+  const distance = plan.eased ? (1 - Math.cos(Math.PI * fraction)) / 2 : fraction;
+  return lerp(segment.from, segment.to, distance);
+}
+
+function timeAtProgress(plan, progress) {
+  const segment = plan.segments.find(item => progress < item.to || progress === item.from);
+  if (!segment) return plan.duration;
+  if (segment.from === segment.to) return segment.start;
+  const distance = (progress - segment.from) / (segment.to - segment.from);
+  const fraction = plan.eased ? Math.acos(1 - 2 * distance) / Math.PI : distance;
+  return lerp(segment.start, segment.end, fraction);
+}
+
+function playFrame(now) {
+  if (!state.plan) {
+    state.plan = makePlaybackPlan(current().frames, ui["playback-mode"].value);
+    state.elapsed = timeAtProgress(state.plan, state.progress);
+  }
+  const sinceLastFrame = state.previousTime === null ? 0 : Math.min(50, now - state.previousTime);
+  state.previousTime = now;
+  state.elapsed = Math.min(state.plan.duration, state.elapsed + sinceLastFrame);
+  const progress = progressAtTime(state.plan, state.elapsed);
+  if (progress !== state.progress) {
+    state.progress = progress;
+    syncDisplay();
+  }
+  if (state.elapsed >= state.plan.duration) pause();
+  else state.playback = requestAnimationFrame(playFrame);
+}
+
+function stepFrame(direction) {
+  const frames = current().frames;
+  const epsilon = .0001;
+  const frame = direction > 0 ? frames.find(f => f.t > state.progress + epsilon)
+    : frames.findLast(f => f.t < state.progress - epsilon);
+  if (frame) seekProgress(frame.t);
+}
+
+ui.play.addEventListener("click", () => {
+  if (state.playback !== null) { pause(); return; }
+  if (state.progress >= 1) seekProgress(0);
+  ui.play.textContent = "Pause";
+  state.playback = requestAnimationFrame(playFrame);
+});
+ui.prev.addEventListener("click", () => stepFrame(-1));
+ui.next.addEventListener("click", () => stepFrame(1));
+ui["previous-reaction"].addEventListener("click", () => selectStep(state.index - 1));
+ui["next-reaction"].addEventListener("click", () => selectStep(state.index + 1));
+ui.scrub.addEventListener("input", () => seekProgress(Number(ui.scrub.value) / 1000));
+ui["playback-mode"].addEventListener("change", () => {
+  state.plan = null;
+  state.previousTime = null;
+});
+ui.canvas.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") return;
+  const bounds = ui.canvas.getBoundingClientRect();
+  pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  showAtomTooltip();
+  previewCarbon(overview.open ? carbonOrigin(pointedAtom()?.id) : null);
+});
+ui.canvas.addEventListener("pointerleave", () => {
+  pointer = null;
+  showAtomTooltip();
+  previewCarbon(null);
+});
+ui.canvas.addEventListener("click", event => {
+  if (!overview.open && !overview.pin) return;
+  const bounds = ui.canvas.getBoundingClientRect();
+  pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  const origin = carbonOrigin(pointedAtom()?.id);
+  if (origin) pinCarbon(origin === overview.pin ? null : origin);
+});
+for (const option of [ui.overall, ui.compare, ui["terms-toggle"], ui.ranges, ui["molecule-view"]]) {
+  option.addEventListener("change", () => { updateOptions(); draw(); });
+}
+ui["energy-condition"].addEventListener("change", () => { updateEnergyDisplay(); draw(); layoutOverview(); });
+ui.load.addEventListener("click", () => ui.file.click());
+ui.reset.addEventListener("click", () => {
+  ui.message.hidden = true;
+  replacePathway(builtIn);
+  ui.settings.close();
+});
+ui.file.addEventListener("change", async () => {
+  const file = ui.file.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    validate(data);
+    replacePathway(data);
+    ui.message.hidden = true;
+    ui.settings.close();
+  } catch (error) {
+    ui.message.textContent = "Could not load the pathway. " + error.message;
+    ui.message.hidden = false;
+    if (!ui.settings.open) openDrawer(ui.settings, ui["settings-open"]);
+  } finally {
+    ui.file.value = "";
+  }
+});
+function openDrawer(drawer, trigger) {
+  ui["frame-info"].open = false;
+  drawer.showModal();
+  trigger.setAttribute("aria-expanded", "true");
+}
+
+function setupDrawer(drawer, trigger, close) {
+  trigger.addEventListener("click", () => openDrawer(drawer, trigger));
+  close.addEventListener("click", () => drawer.close());
+  drawer.addEventListener("close", () => trigger.setAttribute("aria-expanded", "false"));
+  drawer.addEventListener("click", event => {
+    if (event.target !== drawer) return;
+    const bounds = drawer.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom) drawer.close();
+  });
+}
+
+setupDrawer(ui["pathway-drawer"], ui["pathway-open"], ui["pathway-close"]);
+setupDrawer(ui.settings, ui["settings-open"], ui["settings-close"]);
+document.addEventListener("click", event => {
+  if (!ui["frame-info"].contains(event.target)) ui["frame-info"].open = false;
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && ui["frame-info"].open) {
+    ui["frame-info"].open = false;
+    ui["frame-title"].focus();
+  }
+});
+/* OVERVIEW SCRIPT */
+new ResizeObserver(draw).observe(ui.canvas.parentElement);
+validate(builtIn);
+replacePathway(builtIn);
+if (location.hash === "#overview") showOverview(true);
+</script>
+</body>
+</html>
