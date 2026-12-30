@@ -223,6 +223,7 @@ function layoutOverview() {
   const width = scroller.clientWidth;
   const height = scroller.clientHeight;
   if (!width || !height) return;
+  const heightChanged = overview.layout && overview.layout.height !== height;
   const data = mapData();
   const mode = ui["energy-condition"].value;
   const steps = state.data.steps.map(step => stepWithEnergy(step, mode));
@@ -291,6 +292,7 @@ function layoutOverview() {
   sourceLink.title = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
   const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations)]));
   overview.layout = { stations, width, height, motions };
+  if (heightChanged) moveCamera(true);
   drawCascade();
   syncOverview();
 }
@@ -323,8 +325,8 @@ function drawCascade() {
       ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
       ctx.lineWidth = 1;
       ctx.stroke();
-      line(x + 1, x + 14, station.netStartY, "#9da99f", 1.4);
-      line(x + w - 14, x + w - 1, station.netEndY, "#9da99f", 1.4);
+      line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
+      line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
       if (mapUI["overview-energy"].open) {
         label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
         label(signed(station.netEnd), x + w - 5, station.netEndY - 9, C.muted, 10, "right", 650);
@@ -383,7 +385,7 @@ function syncOverview() {
   const stations = overview.layout.stations;
   if (mapUI["overview-energy"].open) {
     const { netStart, netEnd } = stations[index];
-    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol`;
+    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol glucose`;
     if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
   }
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {

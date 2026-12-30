@@ -220,8 +220,11 @@
         <summary>Read the energy marks <span aria-hidden="true">ⓘ</span></summary>
         <div class="flyout">
           <strong id="overview-energy-values"></strong>
-          <p>The left mark shows the running ΔG before the reaction. The right mark includes this reaction. A drop means this step releases free energy overall.</p>
-          <p>The start of glycolysis is set to 0. Each reaction adds its ΔG to the total, and a ×2 step contributes twice. The values are in kJ per mole of starting glucose.</p>
+          <div class="overview-energy-wide">
+            <p>Left is the running ΔG before the reaction. Right is after it. A lower right mark means free energy drops.</p>
+            <p>The start is set to 0. Steps marked ×2 count twice.</p>
+          </div>
+          <p class="overview-energy-brief">Left before, right after. The start is 0. ×2 steps count twice.</p>
         </div>
       </details>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
@@ -1472,14 +1475,19 @@ function buildKeyframeMarkers(frames) {
   }));
 }
 
+function progressValue(progress, maximum) {
+  return progress === 1 ? maximum : Math.min(maximum - 1, Math.round(progress * maximum));
+}
+
 function syncDisplay() {
   const step = current();
-  ui.scrub.value = Math.round(state.progress * 1000);
-  ui.position.value = Math.round(state.progress * 100) + "%";
+  ui.scrub.value = progressValue(state.progress, Number(ui.scrub.max));
+  ui.position.value = progressValue(state.progress, 100) + "%";
   ui.timeline.style.setProperty("--track-fill", (state.progress * 100) + "%");
   let markerTitle = "";
   for (const marker of ui.keyframes.children) {
-    const active = Math.abs(Number(marker.dataset.progress) - state.progress) < .0005;
+    const position = Number(marker.dataset.progress);
+    const active = position === 1 ? state.progress === 1 : Math.abs(position - state.progress) < .0005;
     if (active) {
       marker.setAttribute("aria-current", "step");
       markerTitle = marker.title;

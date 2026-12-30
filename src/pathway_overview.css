@@ -11,6 +11,7 @@
   .overview-energy summary:hover { color: var(--mint); }
   .overview-energy .flyout { inset: calc(100% + 8px) auto auto 0; }
   .overview-energy .flyout p { margin-top: 7px; }
+  .overview-energy-brief { display: none; }
   .overview-highlights { min-inline-size: 0; border: 0; margin: 14px 0 0; padding: 0; }
   .overview-highlights legend { padding: 0; margin-bottom: 5px; }
   .overview-highlights .options { gap: 4px; margin: 0; }
@@ -81,6 +82,10 @@
     .overview-open .title-group { gap: 4px; }
     .overview-toggle { padding-inline: 7px; }
     .overview-source { margin-left: 0; }
-    .overview-energy { position: static; }
-    .overview-energy .flyout { inset: calc(100% + 4px) 12px auto auto; }
+    .overview-energy[open] { order: 1; flex: 1 0 100%; }
+    .overview-energy .flyout { position: static; width: auto; margin-top: 5px; padding: 6px 9px;
+      background: var(--well); box-shadow: none; font-size: 12px; }
+    .overview-energy .flyout p { margin-top: 4px; }
+    .overview-energy-wide { display: none; }
+    .overview-energy-brief { display: block; }
   }

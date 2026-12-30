@@ -183,6 +183,7 @@
   .overview-energy summary:hover { color: var(--mint); }
   .overview-energy .flyout { inset: calc(100% + 8px) auto auto 0; }
   .overview-energy .flyout p { margin-top: 7px; }
+  .overview-energy-brief { display: none; }
   .overview-highlights { min-inline-size: 0; border: 0; margin: 14px 0 0; padding: 0; }
   .overview-highlights legend { padding: 0; margin-bottom: 5px; }
   .overview-highlights .options { gap: 4px; margin: 0; }
@@ -253,8 +254,12 @@
     .overview-open .title-group { gap: 4px; }
     .overview-toggle { padding-inline: 7px; }
     .overview-source { margin-left: 0; }
-    .overview-energy { position: static; }
-    .overview-energy .flyout { inset: calc(100% + 4px) 12px auto auto; }
+    .overview-energy[open] { order: 1; flex: 1 0 100%; }
+    .overview-energy .flyout { position: static; width: auto; margin-top: 5px; padding: 6px 9px;
+      background: var(--well); box-shadow: none; font-size: 12px; }
+    .overview-energy .flyout p { margin-top: 4px; }
+    .overview-energy-wide { display: none; }
+    .overview-energy-brief { display: block; }
   }
 
   .button, .icon-button, .step[aria-current], .overview-station button[aria-current],
@@ -306,8 +311,11 @@
         <summary>Read the energy marks <span aria-hidden="true">ⓘ</span></summary>
         <div class="flyout">
           <strong id="overview-energy-values"></strong>
-          <p>The left mark shows the running ΔG before the reaction. The right mark includes this reaction. A drop means this step releases free energy overall.</p>
-          <p>The start of glycolysis is set to 0. Each reaction adds its ΔG to the total, and a ×2 step contributes twice. The values are in kJ per mole of starting glucose.</p>
+          <div class="overview-energy-wide">
+            <p>Left is the running ΔG before the reaction. Right is after it. A lower right mark means free energy drops.</p>
+            <p>The start is set to 0. Steps marked ×2 count twice.</p>
+          </div>
+          <p class="overview-energy-brief">Left before, right after. The start is 0. ×2 steps count twice.</p>
         </div>
       </details>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
@@ -2328,14 +2336,19 @@ function buildKeyframeMarkers(frames) {
   }));
 }
 
+function progressValue(progress, maximum) {
+  return progress === 1 ? maximum : Math.min(maximum - 1, Math.round(progress * maximum));
+}
+
 function syncDisplay() {
   const step = current();
-  ui.scrub.value = Math.round(state.progress * 1000);
-  ui.position.value = Math.round(state.progress * 100) + "%";
+  ui.scrub.value = progressValue(state.progress, Number(ui.scrub.max));
+  ui.position.value = progressValue(state.progress, 100) + "%";
   ui.timeline.style.setProperty("--track-fill", (state.progress * 100) + "%");
   let markerTitle = "";
   for (const marker of ui.keyframes.children) {
-    const active = Math.abs(Number(marker.dataset.progress) - state.progress) < .0005;
+    const position = Number(marker.dataset.progress);
+    const active = position === 1 ? state.progress === 1 : Math.abs(position - state.progress) < .0005;
     if (active) {
       marker.setAttribute("aria-current", "step");
       markerTitle = marker.title;
@@ -3151,6 +3164,7 @@ function layoutOverview() {
   const width = scroller.clientWidth;
   const height = scroller.clientHeight;
   if (!width || !height) return;
+  const heightChanged = overview.layout && overview.layout.height !== height;
   const data = mapData();
   const mode = ui["energy-condition"].value;
   const steps = state.data.steps.map(step => stepWithEnergy(step, mode));
@@ -3219,6 +3233,7 @@ function layoutOverview() {
   sourceLink.title = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
   const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations)]));
   overview.layout = { stations, width, height, motions };
+  if (heightChanged) moveCamera(true);
   drawCascade();
   syncOverview();
 }
@@ -3251,8 +3266,8 @@ function drawCascade() {
       ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
       ctx.lineWidth = 1;
       ctx.stroke();
-      line(x + 1, x + 14, station.netStartY, "#9da99f", 1.4);
-      line(x + w - 14, x + w - 1, station.netEndY, "#9da99f", 1.4);
+      line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
+      line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
       if (mapUI["overview-energy"].open) {
         label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
         label(signed(station.netEnd), x + w - 5, station.netEndY - 9, C.muted, 10, "right", 650);
@@ -3311,7 +3326,7 @@ function syncOverview() {
   const stations = overview.layout.stations;
   if (mapUI["overview-energy"].open) {
     const { netStart, netEnd } = stations[index];
-    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol`;
+    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol glucose`;
     if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
   }
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
