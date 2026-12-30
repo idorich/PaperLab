@@ -34,9 +34,9 @@ function drawContextFragment(scene, id, atom) {
     description: atomDescription(scene, id, atom) });
 }
 
-function drawBallAndStick(scene, highlight) {
+function drawBallAndStick(scene, highlights = []) {
   const { positions, bonds, scale } = scene;
-  if (highlight) {
+  for (const highlight of highlights) {
     const halo = new Path2D();
     for (const id of highlight.members) {
       const atom = positions.get(id);
@@ -182,7 +182,7 @@ function drawSkeletalBacking(scene, points, { members, paper }) {
   ctx.restore();
 }
 
-function drawSkeletal(scene, highlight) {
+function drawSkeletal(scene, highlights = []) {
   const { scale, selected, before, after, bonds, positions, ratio } = scene;
   const alpha = ctx.globalAlpha;
   const fontSize = Math.max(9, Math.min(27, 11.5 * scale));
@@ -196,7 +196,7 @@ function drawSkeletal(scene, highlight) {
       halfHeight: fontSize * .49 + 1.3 * scale });
   }
   bendImplicitCarbons(scene, points);
-  if (highlight) drawSkeletalBacking(scene, points, highlight);
+  for (const highlight of highlights) drawSkeletalBacking(scene, points, highlight);
   const overrides = frame => new Map((frame.notation?.orders ?? []).map(([a, b, order]) => [bondKey(a, b), order]));
   const startOrders = overrides(before);
   const endOrders = overrides(after);
@@ -698,7 +698,7 @@ function sceneGlyphs(scene, view) {
   if (view === "shapes") return scene.glyphs ?? shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
 }
 
-function drawMoleculeShapes(scene, highlight) {
+function drawMoleculeShapes(scene, highlights = []) {
   const { step, scale, positions, frameIndex, bonds } = scene;
   const specs = sceneGlyphs(scene, "shapes") ?? stableFragments(step);
   const owners = new Map();
@@ -727,8 +727,8 @@ function drawMoleculeShapes(scene, highlight) {
     if (!tab.phosphate) tabOpacity.set(tab.tip, (tabOpacity.get(tab.tip) ?? 1) * (1 - tab.amount));
   }
   // Paint the same silhouettes with a round, fixed-width stroke beneath the original artwork.
-  function paintPieces(outline) {
-    const includes = id => !outline || highlight.members.has(id);
+  function paintPieces(outline, members) {
+    const includes = id => !members || members.has(id);
     for (const { a, b, order } of bonds) {
       const from = owners.get(a), to = owners.get(b);
       if (from !== to && order > .025 && includes(a) && includes(b)) {
@@ -753,7 +753,7 @@ function drawMoleculeShapes(scene, highlight) {
       else drawGlyph(piece, scale, outline);
     }
   }
-  if (highlight) paintPieces({ color: highlight.paper, radius: 3 });
+  for (const { members, paper } of highlights) paintPieces({ color: paper, radius: 3 }, members);
   if (step.protein) {
     const anchor = positions.get(step.protein.anchor);
     const glyph = glyphs[owners.get(step.protein.anchor)];

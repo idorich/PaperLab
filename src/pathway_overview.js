@@ -4,10 +4,11 @@ const overview = {
 };
 const mapUI = Object.fromEntries([
   "overview", "overview-title", "overview-toggle", "overview-play", "overview-restart",
-  "overview-atp", "overview-nadh", "overview-source", "overview-options",
+  "overview-atp", "overview-nadh", "overview-atp-breakdown", "overview-nadh-breakdown",
+  "overview-energy", "overview-energy-values", "overview-source", "overview-options",
   "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations",
   "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
-  "trace-note", "clear-trace", "highlight-carriers", "highlight-family",
+  "trace-note", "clear-trace", "highlight-carriers", "highlight-families",
 ].map(id => [id, byId(id)]));
 const mapData = () => state.data === builtIn ? builtIn.overview : null;
 const activeAtom = () => overview.hover ?? overview.pin;
@@ -17,6 +18,12 @@ const overviewContext = surface.getContext("2d");
 const ghostLayer = document.createElement("canvas");
 const ghostContext = ghostLayer.getContext("2d");
 const overviewEnvelopes = new WeakMap();
+const highlightedFamilies = new Set();
+const familyLabels = {
+  sugar: "Sugars and sugar phosphates", "organic-acid": "Organic acids and derivatives",
+  nucleotide: "Nucleotides", "redox-cofactor": "Redox cofactors",
+  "fatty-acid": "Fatty acids", "amino-acid": "Amino acids",
+};
 
 function moleculeView() {
   const selected = ui["molecule-view"].value;
@@ -24,7 +31,8 @@ function moleculeView() {
 }
 
 function configureOverview() {
-  const available = Boolean(mapData());
+  const data = mapData();
+  const available = Boolean(data);
   mapUI["overview-toggle"].hidden = !available;
   mapUI["overview-options"].hidden = !available;
   ui["energy-condition"].querySelector('[value="red-cell"]').hidden = !available;
@@ -32,6 +40,16 @@ function configureOverview() {
   overview.pin = overview.hover = null;
   overview.timeline = null;
   overview.layout = null;
+  const families = new Set(Object.values(data?.metabolites ?? {}).map(metabolite => metabolite.family));
+  mapUI["highlight-families"].replaceChildren(...[...families].map(family => {
+    const input = node("input");
+    input.type = "checkbox";
+    input.value = family;
+    input.checked = highlightedFamilies.has(family);
+    const label = node("label");
+    label.append(input, " " + (familyLabels[family] ?? family.replaceAll("-", " ")));
+    return label;
+  }));
   updateTrace();
 }
 
@@ -188,6 +206,18 @@ function syncStationBadge(station, data) {
   }
 }
 
+function stationCompounds(data, step, index, lane, incoming, incomingIds, departures) {
+  const familyOf = id => data.metabolites[id].family;
+  const substrate = { family: familyOf(incoming?.metabolite ?? data.stages[0][0].metabolite), ids: incomingIds };
+  const products = departures.map(({ metabolite, outgoing }) => ({ family: familyOf(metabolite), ids: outgoing }));
+  if (!products.length) {
+    const bonds = step.frames.at(-1).bonds.map(([a, b, order]) => ({ a, b, order }));
+    products.push({ family: familyOf(data.stages[index + 1][lane].metabolite), ids: connectedAtoms({ bonds }, "sc1") });
+  }
+  const scope = new Set([...incomingIds, ...products.flatMap(product => [...product.ids])]);
+  return { substrate, products, scope };
+}
+
 function layoutOverview() {
   if (!overview.open || !mapData()) return;
   const width = scroller.clientWidth;
@@ -227,12 +257,14 @@ function layoutOverview() {
     const slots = Array.from({ length: reaction.turns }, (_, lane) => {
       const incoming = data.handoffs.find(move => move.to === index && handoffLane(move, "to") === lane);
       const departures = data.handoffs.filter(move => move.from === index && handoffLane(move, "from") === lane);
-      return { incoming, departures, incomingIds: new Set(incoming?.incoming ?? substrate ?? []) };
+      const incomingIds = new Set(incoming?.incoming ?? substrate ?? []);
+      return { incoming, departures, incomingIds, compounds: stationCompounds(data, step, index, lane, incoming, incomingIds, departures) };
     });
     const branches = reaction.turns === 1 && slots[0].departures.length > 1
       ? slots[0].departures.map(move => ({ move, y: y(-route[move.to]) })) : [];
+    const netStart = cumulative[index], netEnd = cumulative[index + 1];
     const station = { step, left, top, width: stationWidth, height: bottom - top, startY, endY, panel, slots, index, branches,
-      netStartY: y(-cumulative[index]), netEndY: y(-cumulative[index + 1]) };
+      netStart, netEnd, netStartY: y(-netStart), netEndY: y(-netEnd) };
     left += stationWidth + (reaction.turns > 1 ? 27 : 14);
     return station;
   });
@@ -293,6 +325,10 @@ function drawCascade() {
       ctx.stroke();
       line(x + 1, x + 14, station.netStartY, "#9da99f", 1.4);
       line(x + w - 14, x + w - 1, station.netEndY, "#9da99f", 1.4);
+      if (mapUI["overview-energy"].open) {
+        label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
+        label(signed(station.netEnd), x + w - 5, station.netEndY - 9, C.muted, 10, "right", 650);
+      }
       drawStation(station, overview.time);
     }
     for (const move of visibleHandoffs(clip)) drawHandoff(move, clip, left, right);
@@ -338,17 +374,18 @@ function syncOverview() {
   position.value = Math.round(overview.time / overview.timeline.duration * Number(position.max));
   position.setAttribute("aria-valuetext", stage);
   const completed = overview.timeline.reactions.filter(reaction => overview.time >= reaction.completedAt).length;
-  let spent = 0, made = 0, nadh = 0;
-  for (const { carriers, turns } of data.reactions.slice(0, completed)) {
-    spent += (carriers?.[0].atp ?? 0) * turns;
-    made += (carriers?.[1].atp ?? 0) * turns;
-    nadh += (carriers?.[1].nadh ?? 0) * turns;
+  const finished = data.reactions.slice(0, completed);
+  for (const id of ["atp", "nadh"]) {
+    const used = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[0][id] ?? 0) * turns, 0);
+    const made = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[1][id] ?? 0) * turns, 0);
+    updateCarrierTally(id, data.metabolites[id].label, made, used);
   }
-  const atp = `ATP ${spent} spent · ${made} made · ${signed(made - spent, 0)} net`;
-  const nad = `NADH ${nadh} made`;
-  updateCarrierTally(mapUI["overview-atp"], atp);
-  updateCarrierTally(mapUI["overview-nadh"], nad);
   const stations = overview.layout.stations;
+  if (mapUI["overview-energy"].open) {
+    const { netStart, netEnd } = stations[index];
+    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol`;
+    if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
+  }
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
     const button = stations[i].headerButton;
     for (const element of [marker, button]) {
@@ -362,7 +399,13 @@ function syncOverview() {
 
 const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function updateCarrierTally(element, value) {
+function updateCarrierTally(id, name, made, used) {
+  const element = mapUI[`overview-${id}`];
+  const net = signed(made - used, 0);
+  const value = `${name}: ${net}`;
+  const breakdown = mapUI[`overview-${id}-breakdown`];
+  const details = `${name} per glucose · ${made} made · ${used} used · ${net} net`;
+  if (breakdown.textContent !== details) breakdown.textContent = details;
   if (element.textContent === value) return;
   const changed = Boolean(element.textContent);
   element.textContent = value;
@@ -518,7 +561,13 @@ ui["playback-mode"].addEventListener("change", () => {
   }
 });
 mapUI["clear-trace"].addEventListener("click", () => pinAtom(null));
-for (const id of ["highlight-carriers", "highlight-family"]) mapUI[id].addEventListener("change", layoutOverview);
+mapUI["highlight-carriers"].addEventListener("change", layoutOverview);
+mapUI["highlight-families"].addEventListener("change", ({ target }) => {
+  if (target.checked) highlightedFamilies.add(target.value);
+  else highlightedFamilies.delete(target.value);
+  drawCascade();
+});
+mapUI["overview-energy"].addEventListener("toggle", () => { drawCascade(); syncOverview(); });
 mapUI["upcoming-reactants"].addEventListener("change", drawCascade);
 const representationPreference = "paperlab.molecule-view";
 try {

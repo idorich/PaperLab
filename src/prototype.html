@@ -172,7 +172,7 @@
   }
 /* OVERVIEW STYLE */
   .button, .icon-button, .step[aria-current], .overview-station button[aria-current],
-  .station-count, .carrier-badge, .carrier-count, .overview-meter span {
+  .station-count, .carrier-badge, .carrier-count, .overview-total {
     background-image: var(--paper-grain);
   }
   .button, .icon-button, .step[aria-current], .overview-station button[aria-current] {
@@ -207,9 +207,23 @@
   <section class="overview" id="overview" aria-labelledby="overview-title" hidden>
     <div class="overview-toolbar">
       <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
-        <span id="overview-atp"></span><span id="overview-nadh"></span>
+        <div class="overview-stat">
+          <span class="overview-total" id="overview-atp" tabindex="0" aria-describedby="overview-atp-breakdown"></span>
+          <span class="flyout" id="overview-atp-breakdown" role="tooltip"></span>
+        </div>
+        <div class="overview-stat">
+          <span class="overview-total" id="overview-nadh" tabindex="0" aria-describedby="overview-nadh-breakdown"></span>
+          <span class="flyout" id="overview-nadh-breakdown" role="tooltip"></span>
+        </div>
       </div>
-      <span class="overview-axis-note" title="The marks on the sides of each pane show the total change in Gibbs free energy from glucose to that point, in kJ per mole of glucose. Molecules follow their own coupled energy changes.">Pane marks show cumulative ΔG</span>
+      <details class="menu overview-energy" id="overview-energy">
+        <summary>Read the energy marks <span aria-hidden="true">ⓘ</span></summary>
+        <div class="flyout">
+          <strong id="overview-energy-values"></strong>
+          <p>The left mark shows the running ΔG before the reaction. The right mark includes this reaction. A drop means this step releases free energy overall.</p>
+          <p>The start of glycolysis is set to 0. Each reaction adds its ΔG to the total, and a ×2 step contributes twice. The values are in kJ per mole of starting glucose.</p>
+        </div>
+      </details>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
     </div>
     <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
@@ -293,7 +307,6 @@
     <fieldset class="settings-section" id="overview-options">
       <legend>Pathway overview</legend>
       <div class="options">
-        <label><input id="highlight-carriers" type="checkbox" checked> Highlight energy carriers</label>
         <label><input id="overview-follow" type="checkbox" checked> Follow the animation while playing</label>
       </div>
       <div class="select-options">
@@ -304,16 +317,13 @@
           <option value="opaque">Show all reactants</option>
         </select>
       </div>
-      <div class="select-options">
-        <label for="highlight-family">Highlight a molecule family</label>
-        <select id="highlight-family">
-          <option value="">All molecules</option>
-          <option value="sugar">Sugars and sugar phosphates</option>
-          <option value="organic-acid">Organic acids and derivatives</option>
-          <option value="nucleotide">Nucleotides</option>
-          <option value="redox-cofactor">Redox cofactors</option>
-        </select>
-      </div>
+      <fieldset class="overview-highlights">
+        <legend>Molecule highlights</legend>
+        <div class="options">
+          <label><input id="highlight-carriers" type="checkbox" checked> Energy carriers</label>
+          <div class="options" id="highlight-families"></div>
+        </div>
+      </fieldset>
     </fieldset>
     <fieldset class="settings-section" id="representation-options">
       <legend>Molecules</legend>

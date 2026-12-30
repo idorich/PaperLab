@@ -178,10 +178,21 @@
     display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px;
     padding: 8px clamp(12px, 2vw, 30px); background: var(--surface); font-size: 13px;
   }
-  .overview-toolbar { border-bottom: 1px solid var(--line); }
-  .overview-axis-note { font-size: 12px; color: var(--muted); }
+  .overview-toolbar { position: relative; z-index: 1; border-bottom: 1px solid var(--line); }
+  .overview-energy summary { font-size: 12px; color: var(--muted); }
+  .overview-energy summary:hover { color: var(--mint); }
+  .overview-energy .flyout { inset: calc(100% + 8px) auto auto 0; }
+  .overview-energy .flyout p { margin-top: 7px; }
+  .overview-highlights { min-inline-size: 0; border: 0; margin: 14px 0 0; padding: 0; }
+  .overview-highlights legend { padding: 0; margin-bottom: 5px; }
+  .overview-highlights .options { gap: 4px; margin: 0; }
   .overview-meter { display: flex; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-  .overview-meter span { border-radius: 5px; padding: 3px 7px; background: #f1ece1; }
+  .overview-stat { position: relative; }
+  .overview-total { display: block; min-inline-size: 8.5ch; border-radius: 5px; padding: 3px 7px;
+    background: #f1ece1; text-align: center; white-space: nowrap; cursor: help; }
+  .overview-stat .flyout { inset: calc(100% + 4px) auto auto 0; visibility: hidden;
+    width: max-content; max-width: min(245px, calc(100vw - 108px)); padding: 6px 9px; }
+  .overview-stat:is(:hover, :focus-within) .flyout { visibility: visible; }
   .overview-source { margin-left: auto; font-size: 12px; color: var(--muted); text-underline-offset: 3px; }
   .overview-scroll { position: relative; min-height: 0; overflow: auto hidden; background: #efece3;
     scrollbar-color: #a7a297 #e9e5db; }
@@ -242,10 +253,12 @@
     .overview-open .title-group { gap: 4px; }
     .overview-toggle { padding-inline: 7px; }
     .overview-source { margin-left: 0; }
+    .overview-energy { position: static; }
+    .overview-energy .flyout { inset: calc(100% + 4px) 12px auto auto; }
   }
 
   .button, .icon-button, .step[aria-current], .overview-station button[aria-current],
-  .station-count, .carrier-badge, .carrier-count, .overview-meter span {
+  .station-count, .carrier-badge, .carrier-count, .overview-total {
     background-image: var(--paper-grain);
   }
   .button, .icon-button, .step[aria-current], .overview-station button[aria-current] {
@@ -280,9 +293,23 @@
   <section class="overview" id="overview" aria-labelledby="overview-title" hidden>
     <div class="overview-toolbar">
       <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
-        <span id="overview-atp"></span><span id="overview-nadh"></span>
+        <div class="overview-stat">
+          <span class="overview-total" id="overview-atp" tabindex="0" aria-describedby="overview-atp-breakdown"></span>
+          <span class="flyout" id="overview-atp-breakdown" role="tooltip"></span>
+        </div>
+        <div class="overview-stat">
+          <span class="overview-total" id="overview-nadh" tabindex="0" aria-describedby="overview-nadh-breakdown"></span>
+          <span class="flyout" id="overview-nadh-breakdown" role="tooltip"></span>
+        </div>
       </div>
-      <span class="overview-axis-note" title="The marks on the sides of each pane show the total change in Gibbs free energy from glucose to that point, in kJ per mole of glucose. Molecules follow their own coupled energy changes.">Pane marks show cumulative ΔG</span>
+      <details class="menu overview-energy" id="overview-energy">
+        <summary>Read the energy marks <span aria-hidden="true">ⓘ</span></summary>
+        <div class="flyout">
+          <strong id="overview-energy-values"></strong>
+          <p>The left mark shows the running ΔG before the reaction. The right mark includes this reaction. A drop means this step releases free energy overall.</p>
+          <p>The start of glycolysis is set to 0. Each reaction adds its ΔG to the total, and a ×2 step contributes twice. The values are in kJ per mole of starting glucose.</p>
+        </div>
+      </details>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
     </div>
     <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
@@ -366,7 +393,6 @@
     <fieldset class="settings-section" id="overview-options">
       <legend>Pathway overview</legend>
       <div class="options">
-        <label><input id="highlight-carriers" type="checkbox" checked> Highlight energy carriers</label>
         <label><input id="overview-follow" type="checkbox" checked> Follow the animation while playing</label>
       </div>
       <div class="select-options">
@@ -377,16 +403,13 @@
           <option value="opaque">Show all reactants</option>
         </select>
       </div>
-      <div class="select-options">
-        <label for="highlight-family">Highlight a molecule family</label>
-        <select id="highlight-family">
-          <option value="">All molecules</option>
-          <option value="sugar">Sugars and sugar phosphates</option>
-          <option value="organic-acid">Organic acids and derivatives</option>
-          <option value="nucleotide">Nucleotides</option>
-          <option value="redox-cofactor">Redox cofactors</option>
-        </select>
-      </div>
+      <fieldset class="overview-highlights">
+        <legend>Molecule highlights</legend>
+        <div class="options">
+          <label><input id="highlight-carriers" type="checkbox" checked> Energy carriers</label>
+          <div class="options" id="highlight-families"></div>
+        </div>
+      </fieldset>
     </fieldset>
     <fieldset class="settings-section" id="representation-options">
       <legend>Molecules</legend>
@@ -1477,9 +1500,9 @@ function drawContextFragment(scene, id, atom) {
     description: atomDescription(scene, id, atom) });
 }
 
-function drawBallAndStick(scene, highlight) {
+function drawBallAndStick(scene, highlights = []) {
   const { positions, bonds, scale } = scene;
-  if (highlight) {
+  for (const highlight of highlights) {
     const halo = new Path2D();
     for (const id of highlight.members) {
       const atom = positions.get(id);
@@ -1625,7 +1648,7 @@ function drawSkeletalBacking(scene, points, { members, paper }) {
   ctx.restore();
 }
 
-function drawSkeletal(scene, highlight) {
+function drawSkeletal(scene, highlights = []) {
   const { scale, selected, before, after, bonds, positions, ratio } = scene;
   const alpha = ctx.globalAlpha;
   const fontSize = Math.max(9, Math.min(27, 11.5 * scale));
@@ -1639,7 +1662,7 @@ function drawSkeletal(scene, highlight) {
       halfHeight: fontSize * .49 + 1.3 * scale });
   }
   bendImplicitCarbons(scene, points);
-  if (highlight) drawSkeletalBacking(scene, points, highlight);
+  for (const highlight of highlights) drawSkeletalBacking(scene, points, highlight);
   const overrides = frame => new Map((frame.notation?.orders ?? []).map(([a, b, order]) => [bondKey(a, b), order]));
   const startOrders = overrides(before);
   const endOrders = overrides(after);
@@ -2141,7 +2164,7 @@ function sceneGlyphs(scene, view) {
   if (view === "shapes") return scene.glyphs ?? shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
 }
 
-function drawMoleculeShapes(scene, highlight) {
+function drawMoleculeShapes(scene, highlights = []) {
   const { step, scale, positions, frameIndex, bonds } = scene;
   const specs = sceneGlyphs(scene, "shapes") ?? stableFragments(step);
   const owners = new Map();
@@ -2170,8 +2193,8 @@ function drawMoleculeShapes(scene, highlight) {
     if (!tab.phosphate) tabOpacity.set(tab.tip, (tabOpacity.get(tab.tip) ?? 1) * (1 - tab.amount));
   }
   // Paint the same silhouettes with a round, fixed-width stroke beneath the original artwork.
-  function paintPieces(outline) {
-    const includes = id => !outline || highlight.members.has(id);
+  function paintPieces(outline, members) {
+    const includes = id => !members || members.has(id);
     for (const { a, b, order } of bonds) {
       const from = owners.get(a), to = owners.get(b);
       if (from !== to && order > .025 && includes(a) && includes(b)) {
@@ -2196,7 +2219,7 @@ function drawMoleculeShapes(scene, highlight) {
       else drawGlyph(piece, scale, outline);
     }
   }
-  if (highlight) paintPieces({ color: highlight.paper, radius: 3 });
+  for (const { members, paper } of highlights) paintPieces({ color: paper, radius: 3 }, members);
   if (step.protein) {
     const anchor = positions.get(step.protein.anchor);
     const glyph = glyphs[owners.get(step.protein.anchor)];
@@ -2673,7 +2696,7 @@ function drawAtomTrace(scene, view, mapping) {
   dot(atom.x, atom.y, radius, "#a977c515", "#9c69bd");
 }
 
-function paintGhost(scene, view, opacity) {
+function paintGhost(scene, view, opacity, highlights) {
   if (ghostLayer.width !== surface.width || ghostLayer.height !== surface.height) {
     ghostLayer.width = surface.width;
     ghostLayer.height = surface.height;
@@ -2684,7 +2707,7 @@ function paintGhost(scene, view, opacity) {
   const previous = ctx;
   try {
     ctx = ghostContext;
-    moleculeRenderers[view](scene, carrierHighlight(scene));
+    moleculeRenderers[view](scene, highlights);
   } finally { ctx = previous; }
   ctx.save();
   ctx.resetTransform();
@@ -2693,15 +2716,23 @@ function paintGhost(scene, view, opacity) {
   ctx.restore();
 }
 
-function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghost = false } = {}) {
+const familyHighlight = { halo: "#84a8786b", paper: "#ccdcbf" };
+
+function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghost = false, familyMembers } = {}) {
   if (!scene.positions.size || opacity <= .002) return;
   const view = moleculeView();
   const count = atomHitAreas.length;
-  if (ghost) paintGhost(scene, view, opacity);
+  const carrier = carrierHighlight(scene);
+  const highlights = carrier ? [carrier] : [];
+  if (familyMembers?.size) {
+    const members = new Set([...familyMembers].filter(id => scene.positions.has(id) && !carrier?.members.has(id)));
+    if (members.size) highlights.unshift({ members, ...familyHighlight });
+  }
+  if (ghost) paintGhost(scene, view, opacity, highlights);
   else {
     ctx.save();
     ctx.globalAlpha *= opacity;
-    moleculeRenderers[view](scene, carrierHighlight(scene));
+    moleculeRenderers[view](scene, highlights);
     if (labels) drawSceneLabels(scene, view, false);
     ctx.restore();
   }
@@ -2711,13 +2742,27 @@ function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghos
   } else atomHitAreas.length = count;
 }
 
-function connectedAtoms(scene, anchor) {
+function connectedAtoms(scene, anchor, scope) {
   const members = new Set(anchor ? [anchor] : []);
   for (const atom of members) {
     for (const { a, b, order } of scene.bonds) {
-      if (order < .5) continue;
-      if (a === atom) members.add(b);
-      if (b === atom) members.add(a);
+      if (order < .5 || scope && order === .5) continue;
+      const neighbor = a === atom ? b : b === atom ? a : undefined;
+      if (neighbor && (!scope || scope.has(neighbor))) members.add(neighbor);
+    }
+  }
+  return members;
+}
+
+function stationFamilyMembers(scene, { substrate, products, scope }) {
+  if (!highlightedFamilies.size) return;
+  const compounds = scene.progress === 1 ? products : [substrate];
+  const members = new Set();
+  for (const { family, ids } of compounds) {
+    if (!highlightedFamilies.has(family)) continue;
+    for (const id of ids) {
+      if (scene.positions.get(id)?.element !== "C" || members.has(id)) continue;
+      for (const neighbor of connectedAtoms(scene, id, scope)) members.add(neighbor);
     }
   }
   return members;
@@ -2728,7 +2773,8 @@ function carrierTone(id) {
 }
 
 function carrierHighlight(scene) {
-  if (!mapUI["highlight-carriers"].checked) return;
+  const energy = mapUI["highlight-carriers"].checked;
+  if (!energy && !highlightedFamilies.size) return;
   const nucleotide = scene.positions.has("ntpa");
   if (!nucleotide && !scene.positions.has("nn1")) return;
   const prefix = nucleotide ? "nt" : "n";
@@ -2744,8 +2790,7 @@ function carrierHighlight(scene) {
     }
   }
   const id = nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
-  const family = mapUI["highlight-family"].value;
-  if (family && family !== mapData().metabolites[id]?.family) return;
+  if (!energy) return highlightedFamilies.has(mapData().metabolites[id]?.family) ? { members, ...familyHighlight } : undefined;
   const warm = carrierTone(id) === "warm";
   return { members, halo: warm ? "#cf685d6b" : "#8faed656", paper: warm ? "#e8c4ba" : "#cbd9e9" };
 }
@@ -2762,11 +2807,13 @@ function drawStation(station, time) {
   const active = arrived && !outgoing.size;
   const scene = cascadePose(station, progress);
   const mapping = atomTrack(index, lane);
+  const familyMembers = stationFamilyMembers(scene, slot.compounds);
+  const paint = (subset, options) => drawCascadeMolecule(subset, mapping, { familyMembers, ...options });
   if (step.protein) drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale, true);
   const upcoming = mapUI["upcoming-reactants"].value;
   if (!arrived && upcoming !== "none") {
     const dock = (time - incoming.window.start) / (incoming.window.end - incoming.window.start);
-    drawCascadeMolecule(sceneWithAtoms(scene, id => incomingIds.has(id)), mapping,
+    paint(sceneWithAtoms(scene, id => incomingIds.has(id)),
       { opacity: (upcoming === "ghost" ? .24 : 1) * (1 - intervalProgress(dock, .55, 1)), ghost: true });
   }
   const visible = active ? scene : sceneWithAtoms(scene, id => (arrived || !incomingIds.has(id)) && !outgoing.has(id));
@@ -2779,18 +2826,13 @@ function drawStation(station, time) {
     const retained = sceneWithAtoms(visible, id => holding.has(id));
     const names = new Set(waiting.map(move => mapData().metabolites[move.metabolite].label));
     retained.labels = scene.labels.filter(([, , title]) => names.has(title));
-    drawCascadeMolecule(sceneWithAtoms(visible, id => enzyme.has(id)), mapping);
-    drawCascadeMolecule(sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id)), mapping,
+    paint(sceneWithAtoms(visible, id => enzyme.has(id)));
+    paint(sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id)),
       { opacity: lerp(1, .18, fade), ghost: true });
-    drawCascadeMolecule(retained, mapping, { labels: true });
+    paint(retained, { labels: true });
     return;
   }
-  const selectedFamily = mapUI["highlight-family"].value;
-  const family = mapData().metabolites[mapData().stages[index][lane]?.metabolite]?.family;
-  if (selectedFamily && active && progress === 0 && family !== selectedFamily) {
-    drawCascadeMolecule(sceneWithAtoms(visible, id => incomingIds.has(id)), mapping, { opacity: .38 });
-    drawCascadeMolecule(sceneWithAtoms(visible, id => !incomingIds.has(id)), mapping);
-  } else drawCascadeMolecule(visible, mapping, { labels: active && time >= reaction.start });
+  paint(visible, { labels: active && time >= reaction.start });
 }
 
 function prepareHandoff(move, stations) {
@@ -2870,13 +2912,13 @@ function drawHandoff(move, clip, left, right) {
     visibility = intervalProgress(Math.abs(center.x - handoffCenter(lead, ratio).x), 0, width);
   }
   const metabolite = mapData().metabolites[move.metabolite];
-  const selected = mapUI["highlight-family"].value;
   const turn = mirrored ? lerp(.72, 1, intervalProgress(Math.abs(ratio - .5), 0, .10)) : 1;
-  const alpha = (selected && selected !== metabolite.family ? .38 : 1) * visibility * turn;
+  const alpha = visibility * turn;
   const entering = ratio >= .5;
   const visible = entering ? to : from;
   const origin = entering ? atomTrack(move.to, targetLane) : atomTrack(move.from, handoffLane(move, "from"));
-  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99 });
+  const familyMembers = highlightedFamilies.has(metabolite.family) ? new Set(visible.positions.keys()) : undefined;
+  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99, familyMembers });
   const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
   if (!merged || ratio < .67) {
     const name = joining && ratio >= .87 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;
@@ -2890,10 +2932,11 @@ const overview = {
 };
 const mapUI = Object.fromEntries([
   "overview", "overview-title", "overview-toggle", "overview-play", "overview-restart",
-  "overview-atp", "overview-nadh", "overview-source", "overview-options",
+  "overview-atp", "overview-nadh", "overview-atp-breakdown", "overview-nadh-breakdown",
+  "overview-energy", "overview-energy-values", "overview-source", "overview-options",
   "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations",
   "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
-  "trace-note", "clear-trace", "highlight-carriers", "highlight-family",
+  "trace-note", "clear-trace", "highlight-carriers", "highlight-families",
 ].map(id => [id, byId(id)]));
 const mapData = () => state.data === builtIn ? builtIn.overview : null;
 const activeAtom = () => overview.hover ?? overview.pin;
@@ -2903,6 +2946,12 @@ const overviewContext = surface.getContext("2d");
 const ghostLayer = document.createElement("canvas");
 const ghostContext = ghostLayer.getContext("2d");
 const overviewEnvelopes = new WeakMap();
+const highlightedFamilies = new Set();
+const familyLabels = {
+  sugar: "Sugars and sugar phosphates", "organic-acid": "Organic acids and derivatives",
+  nucleotide: "Nucleotides", "redox-cofactor": "Redox cofactors",
+  "fatty-acid": "Fatty acids", "amino-acid": "Amino acids",
+};
 
 function moleculeView() {
   const selected = ui["molecule-view"].value;
@@ -2910,7 +2959,8 @@ function moleculeView() {
 }
 
 function configureOverview() {
-  const available = Boolean(mapData());
+  const data = mapData();
+  const available = Boolean(data);
   mapUI["overview-toggle"].hidden = !available;
   mapUI["overview-options"].hidden = !available;
   ui["energy-condition"].querySelector('[value="red-cell"]').hidden = !available;
@@ -2918,6 +2968,16 @@ function configureOverview() {
   overview.pin = overview.hover = null;
   overview.timeline = null;
   overview.layout = null;
+  const families = new Set(Object.values(data?.metabolites ?? {}).map(metabolite => metabolite.family));
+  mapUI["highlight-families"].replaceChildren(...[...families].map(family => {
+    const input = node("input");
+    input.type = "checkbox";
+    input.value = family;
+    input.checked = highlightedFamilies.has(family);
+    const label = node("label");
+    label.append(input, " " + (familyLabels[family] ?? family.replaceAll("-", " ")));
+    return label;
+  }));
   updateTrace();
 }
 
@@ -3074,6 +3134,18 @@ function syncStationBadge(station, data) {
   }
 }
 
+function stationCompounds(data, step, index, lane, incoming, incomingIds, departures) {
+  const familyOf = id => data.metabolites[id].family;
+  const substrate = { family: familyOf(incoming?.metabolite ?? data.stages[0][0].metabolite), ids: incomingIds };
+  const products = departures.map(({ metabolite, outgoing }) => ({ family: familyOf(metabolite), ids: outgoing }));
+  if (!products.length) {
+    const bonds = step.frames.at(-1).bonds.map(([a, b, order]) => ({ a, b, order }));
+    products.push({ family: familyOf(data.stages[index + 1][lane].metabolite), ids: connectedAtoms({ bonds }, "sc1") });
+  }
+  const scope = new Set([...incomingIds, ...products.flatMap(product => [...product.ids])]);
+  return { substrate, products, scope };
+}
+
 function layoutOverview() {
   if (!overview.open || !mapData()) return;
   const width = scroller.clientWidth;
@@ -3113,12 +3185,14 @@ function layoutOverview() {
     const slots = Array.from({ length: reaction.turns }, (_, lane) => {
       const incoming = data.handoffs.find(move => move.to === index && handoffLane(move, "to") === lane);
       const departures = data.handoffs.filter(move => move.from === index && handoffLane(move, "from") === lane);
-      return { incoming, departures, incomingIds: new Set(incoming?.incoming ?? substrate ?? []) };
+      const incomingIds = new Set(incoming?.incoming ?? substrate ?? []);
+      return { incoming, departures, incomingIds, compounds: stationCompounds(data, step, index, lane, incoming, incomingIds, departures) };
     });
     const branches = reaction.turns === 1 && slots[0].departures.length > 1
       ? slots[0].departures.map(move => ({ move, y: y(-route[move.to]) })) : [];
+    const netStart = cumulative[index], netEnd = cumulative[index + 1];
     const station = { step, left, top, width: stationWidth, height: bottom - top, startY, endY, panel, slots, index, branches,
-      netStartY: y(-cumulative[index]), netEndY: y(-cumulative[index + 1]) };
+      netStart, netEnd, netStartY: y(-netStart), netEndY: y(-netEnd) };
     left += stationWidth + (reaction.turns > 1 ? 27 : 14);
     return station;
   });
@@ -3179,6 +3253,10 @@ function drawCascade() {
       ctx.stroke();
       line(x + 1, x + 14, station.netStartY, "#9da99f", 1.4);
       line(x + w - 14, x + w - 1, station.netEndY, "#9da99f", 1.4);
+      if (mapUI["overview-energy"].open) {
+        label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
+        label(signed(station.netEnd), x + w - 5, station.netEndY - 9, C.muted, 10, "right", 650);
+      }
       drawStation(station, overview.time);
     }
     for (const move of visibleHandoffs(clip)) drawHandoff(move, clip, left, right);
@@ -3224,17 +3302,18 @@ function syncOverview() {
   position.value = Math.round(overview.time / overview.timeline.duration * Number(position.max));
   position.setAttribute("aria-valuetext", stage);
   const completed = overview.timeline.reactions.filter(reaction => overview.time >= reaction.completedAt).length;
-  let spent = 0, made = 0, nadh = 0;
-  for (const { carriers, turns } of data.reactions.slice(0, completed)) {
-    spent += (carriers?.[0].atp ?? 0) * turns;
-    made += (carriers?.[1].atp ?? 0) * turns;
-    nadh += (carriers?.[1].nadh ?? 0) * turns;
+  const finished = data.reactions.slice(0, completed);
+  for (const id of ["atp", "nadh"]) {
+    const used = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[0][id] ?? 0) * turns, 0);
+    const made = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[1][id] ?? 0) * turns, 0);
+    updateCarrierTally(id, data.metabolites[id].label, made, used);
   }
-  const atp = `ATP ${spent} spent · ${made} made · ${signed(made - spent, 0)} net`;
-  const nad = `NADH ${nadh} made`;
-  updateCarrierTally(mapUI["overview-atp"], atp);
-  updateCarrierTally(mapUI["overview-nadh"], nad);
   const stations = overview.layout.stations;
+  if (mapUI["overview-energy"].open) {
+    const { netStart, netEnd } = stations[index];
+    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol`;
+    if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
+  }
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
     const button = stations[i].headerButton;
     for (const element of [marker, button]) {
@@ -3248,7 +3327,13 @@ function syncOverview() {
 
 const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function updateCarrierTally(element, value) {
+function updateCarrierTally(id, name, made, used) {
+  const element = mapUI[`overview-${id}`];
+  const net = signed(made - used, 0);
+  const value = `${name}: ${net}`;
+  const breakdown = mapUI[`overview-${id}-breakdown`];
+  const details = `${name} per glucose · ${made} made · ${used} used · ${net} net`;
+  if (breakdown.textContent !== details) breakdown.textContent = details;
   if (element.textContent === value) return;
   const changed = Boolean(element.textContent);
   element.textContent = value;
@@ -3404,7 +3489,13 @@ ui["playback-mode"].addEventListener("change", () => {
   }
 });
 mapUI["clear-trace"].addEventListener("click", () => pinAtom(null));
-for (const id of ["highlight-carriers", "highlight-family"]) mapUI[id].addEventListener("change", layoutOverview);
+mapUI["highlight-carriers"].addEventListener("change", layoutOverview);
+mapUI["highlight-families"].addEventListener("change", ({ target }) => {
+  if (target.checked) highlightedFamilies.add(target.value);
+  else highlightedFamilies.delete(target.value);
+  drawCascade();
+});
+mapUI["overview-energy"].addEventListener("toggle", () => { drawCascade(); syncOverview(); });
 mapUI["upcoming-reactants"].addEventListener("change", drawCascade);
 const representationPreference = "paperlab.molecule-view";
 try {

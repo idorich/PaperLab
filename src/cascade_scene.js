@@ -169,7 +169,7 @@ function drawAtomTrace(scene, view, mapping) {
   dot(atom.x, atom.y, radius, "#a977c515", "#9c69bd");
 }
 
-function paintGhost(scene, view, opacity) {
+function paintGhost(scene, view, opacity, highlights) {
   if (ghostLayer.width !== surface.width || ghostLayer.height !== surface.height) {
     ghostLayer.width = surface.width;
     ghostLayer.height = surface.height;
@@ -180,7 +180,7 @@ function paintGhost(scene, view, opacity) {
   const previous = ctx;
   try {
     ctx = ghostContext;
-    moleculeRenderers[view](scene, carrierHighlight(scene));
+    moleculeRenderers[view](scene, highlights);
   } finally { ctx = previous; }
   ctx.save();
   ctx.resetTransform();
@@ -189,15 +189,23 @@ function paintGhost(scene, view, opacity) {
   ctx.restore();
 }
 
-function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghost = false } = {}) {
+const familyHighlight = { halo: "#84a8786b", paper: "#ccdcbf" };
+
+function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghost = false, familyMembers } = {}) {
   if (!scene.positions.size || opacity <= .002) return;
   const view = moleculeView();
   const count = atomHitAreas.length;
-  if (ghost) paintGhost(scene, view, opacity);
+  const carrier = carrierHighlight(scene);
+  const highlights = carrier ? [carrier] : [];
+  if (familyMembers?.size) {
+    const members = new Set([...familyMembers].filter(id => scene.positions.has(id) && !carrier?.members.has(id)));
+    if (members.size) highlights.unshift({ members, ...familyHighlight });
+  }
+  if (ghost) paintGhost(scene, view, opacity, highlights);
   else {
     ctx.save();
     ctx.globalAlpha *= opacity;
-    moleculeRenderers[view](scene, carrierHighlight(scene));
+    moleculeRenderers[view](scene, highlights);
     if (labels) drawSceneLabels(scene, view, false);
     ctx.restore();
   }
@@ -207,13 +215,27 @@ function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghos
   } else atomHitAreas.length = count;
 }
 
-function connectedAtoms(scene, anchor) {
+function connectedAtoms(scene, anchor, scope) {
   const members = new Set(anchor ? [anchor] : []);
   for (const atom of members) {
     for (const { a, b, order } of scene.bonds) {
-      if (order < .5) continue;
-      if (a === atom) members.add(b);
-      if (b === atom) members.add(a);
+      if (order < .5 || scope && order === .5) continue;
+      const neighbor = a === atom ? b : b === atom ? a : undefined;
+      if (neighbor && (!scope || scope.has(neighbor))) members.add(neighbor);
+    }
+  }
+  return members;
+}
+
+function stationFamilyMembers(scene, { substrate, products, scope }) {
+  if (!highlightedFamilies.size) return;
+  const compounds = scene.progress === 1 ? products : [substrate];
+  const members = new Set();
+  for (const { family, ids } of compounds) {
+    if (!highlightedFamilies.has(family)) continue;
+    for (const id of ids) {
+      if (scene.positions.get(id)?.element !== "C" || members.has(id)) continue;
+      for (const neighbor of connectedAtoms(scene, id, scope)) members.add(neighbor);
     }
   }
   return members;
@@ -224,7 +246,8 @@ function carrierTone(id) {
 }
 
 function carrierHighlight(scene) {
-  if (!mapUI["highlight-carriers"].checked) return;
+  const energy = mapUI["highlight-carriers"].checked;
+  if (!energy && !highlightedFamilies.size) return;
   const nucleotide = scene.positions.has("ntpa");
   if (!nucleotide && !scene.positions.has("nn1")) return;
   const prefix = nucleotide ? "nt" : "n";
@@ -240,8 +263,7 @@ function carrierHighlight(scene) {
     }
   }
   const id = nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
-  const family = mapUI["highlight-family"].value;
-  if (family && family !== mapData().metabolites[id]?.family) return;
+  if (!energy) return highlightedFamilies.has(mapData().metabolites[id]?.family) ? { members, ...familyHighlight } : undefined;
   const warm = carrierTone(id) === "warm";
   return { members, halo: warm ? "#cf685d6b" : "#8faed656", paper: warm ? "#e8c4ba" : "#cbd9e9" };
 }
@@ -258,11 +280,13 @@ function drawStation(station, time) {
   const active = arrived && !outgoing.size;
   const scene = cascadePose(station, progress);
   const mapping = atomTrack(index, lane);
+  const familyMembers = stationFamilyMembers(scene, slot.compounds);
+  const paint = (subset, options) => drawCascadeMolecule(subset, mapping, { familyMembers, ...options });
   if (step.protein) drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale, true);
   const upcoming = mapUI["upcoming-reactants"].value;
   if (!arrived && upcoming !== "none") {
     const dock = (time - incoming.window.start) / (incoming.window.end - incoming.window.start);
-    drawCascadeMolecule(sceneWithAtoms(scene, id => incomingIds.has(id)), mapping,
+    paint(sceneWithAtoms(scene, id => incomingIds.has(id)),
       { opacity: (upcoming === "ghost" ? .24 : 1) * (1 - intervalProgress(dock, .55, 1)), ghost: true });
   }
   const visible = active ? scene : sceneWithAtoms(scene, id => (arrived || !incomingIds.has(id)) && !outgoing.has(id));
@@ -275,18 +299,13 @@ function drawStation(station, time) {
     const retained = sceneWithAtoms(visible, id => holding.has(id));
     const names = new Set(waiting.map(move => mapData().metabolites[move.metabolite].label));
     retained.labels = scene.labels.filter(([, , title]) => names.has(title));
-    drawCascadeMolecule(sceneWithAtoms(visible, id => enzyme.has(id)), mapping);
-    drawCascadeMolecule(sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id)), mapping,
+    paint(sceneWithAtoms(visible, id => enzyme.has(id)));
+    paint(sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id)),
       { opacity: lerp(1, .18, fade), ghost: true });
-    drawCascadeMolecule(retained, mapping, { labels: true });
+    paint(retained, { labels: true });
     return;
   }
-  const selectedFamily = mapUI["highlight-family"].value;
-  const family = mapData().metabolites[mapData().stages[index][lane]?.metabolite]?.family;
-  if (selectedFamily && active && progress === 0 && family !== selectedFamily) {
-    drawCascadeMolecule(sceneWithAtoms(visible, id => incomingIds.has(id)), mapping, { opacity: .38 });
-    drawCascadeMolecule(sceneWithAtoms(visible, id => !incomingIds.has(id)), mapping);
-  } else drawCascadeMolecule(visible, mapping, { labels: active && time >= reaction.start });
+  paint(visible, { labels: active && time >= reaction.start });
 }
 
 function prepareHandoff(move, stations) {
@@ -366,13 +385,13 @@ function drawHandoff(move, clip, left, right) {
     visibility = intervalProgress(Math.abs(center.x - handoffCenter(lead, ratio).x), 0, width);
   }
   const metabolite = mapData().metabolites[move.metabolite];
-  const selected = mapUI["highlight-family"].value;
   const turn = mirrored ? lerp(.72, 1, intervalProgress(Math.abs(ratio - .5), 0, .10)) : 1;
-  const alpha = (selected && selected !== metabolite.family ? .38 : 1) * visibility * turn;
+  const alpha = visibility * turn;
   const entering = ratio >= .5;
   const visible = entering ? to : from;
   const origin = entering ? atomTrack(move.to, targetLane) : atomTrack(move.from, handoffLane(move, "from"));
-  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99 });
+  const familyMembers = highlightedFamilies.has(metabolite.family) ? new Set(visible.positions.keys()) : undefined;
+  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99, familyMembers });
   const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
   if (!merged || ratio < .67) {
     const name = joining && ratio >= .87 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;
