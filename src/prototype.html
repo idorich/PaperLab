@@ -58,7 +58,7 @@
   .pathway-button .short-icon { font-size: 16px; line-height: 1; }
   .message { margin-top: 10px; font-size: 13px; padding: 8px 10px; color: var(--gold); background: var(--well);
     border-radius: 4px; box-shadow: var(--cut-shadow); }
-  .pathway { margin: 22px 0 16px; display: grid; gap: 17px; }
+  .pathway { margin: 22px 0 16px; display: grid; gap: 17px; user-select: none; }
   .phase-label { display: flex; justify-content: space-between; align-items: center; gap: 8px;
     list-style: none; cursor: pointer; color: var(--mint); }
   .phase-label::-webkit-details-marker { display: none; }
@@ -66,7 +66,7 @@
     transform: rotate(-45deg); margin-inline-end: 2px; }
   .phase[open] > .phase-label::after { transform: translateY(-2px) rotate(45deg); }
   .phase { min-width: 0; }
-  .phase .step-list { margin-top: 7px; }
+  .phase .step-list { margin: 7px 0 0; padding-inline-start: 12px; }
   .step-list { display: grid; gap: 4px; }
   .step { display: grid; grid-template-columns: 25px minmax(0,1fr); gap: 4px 8px; align-items: center;
     text-align: left; border-radius: 3px; border: 0; background: var(--well) var(--grain-surface);
@@ -130,6 +130,7 @@
     border-radius: 3px; background: color-mix(in srgb, var(--tooltip-color, var(--well)) 23%, var(--well)) var(--grain-surface);
     color: var(--text); font-size: 12px; box-shadow: var(--sheet-shadow); white-space: pre-line;
     max-width: min(300px, calc(100% - 12px)); }
+  .atom-tooltip strong { font-weight: 700; }
   .control-area { display: flex; align-items: center; gap: 16px; min-height: 54px;
     padding: 7px clamp(12px, 1.65vw, 28px); background: var(--surface) var(--grain-surface); }
   .transport { flex: 1; min-width: 0; flex-wrap: nowrap; }
@@ -215,40 +216,6 @@
   .header h1, .drawer-head h2 { font-weight: 750; }
   .step, .overview-station button { box-shadow: var(--cut-shadow); }
   :is(.button, .icon-button):active:not(:disabled) { box-shadow: 0 1px 1px #392e2317; }
-  :is(.button, .icon-button).folded-card {
-    position: relative; isolation: isolate; background: transparent; box-shadow: none;
-    filter: drop-shadow(1px 2px 1px #493d2b28) drop-shadow(1px 2px 2px #493d2b22);
-  }
-  .button.primary.folded-card {
-    --cut: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 10px) 100%, 0 100%);
-    --fold-face: #739a7c;
-  }
-  #overview-play { --cut: polygon(0 0, calc(100% - 7px) 0, 100% 9px, 100% 100%, 0 100%); }
-  #previous-reaction { --cut: polygon(0 0, 11px 0, 14px 2px, 17px 0, 100% 0, 100% 100%, 0 100%); }
-  #next-reaction { --cut: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 8px); --fold-face: #c4cfb8; }
-  #settings-open { --cut: polygon(0 0, calc(100% - 9px) 0, calc(100% - 6px) 3px,
-    calc(100% - 4px) 3px, calc(100% - 3px) 6px, 100% 8px, 100% 100%, 0 100%); }
-  .icon-button.folded-card { --fold-stock: #f4f4f3; }
-  .icon-button.folded-card:hover:not(:disabled) { --fold-stock: #ecebdc; }
-  .folded-card::before, .folded-card::after { content: ""; position: absolute; pointer-events: none; z-index: -1; }
-  .folded-card::before {
-    inset: 0; border-radius: inherit;
-    clip-path: var(--cut, none);
-    background: var(--paper-fiber) center / 850px 850px var(--fold-stock, var(--control-paper));
-    background-blend-mode: multiply;
-  }
-  :is(#play, #overview-play, #next-reaction)::after {
-    background: var(--paper-fiber) center / 1350px 1350px var(--fold-face);
-    background-blend-mode: multiply;
-  }
-  #play::after { right: 0; bottom: 0; width: 10px; height: 6px; clip-path: polygon(100% 0, 0 100%, 10% 10%); }
-  #overview-play::after { right: 0; top: 0; width: 7px; height: 9px; clip-path: polygon(0 0, 100% 100%, 5% 91%); }
-  #next-reaction::after { left: 0; top: 0; width: 7px; height: 8px; clip-path: polygon(100% 0, 0 100%, 91% 88%); }
-  :is(.button, .icon-button).folded-card:active:not(:disabled) { box-shadow: none; filter: drop-shadow(0 1px 1px #493d2b35); }
-  @media (forced-colors: active) {
-    :is(.button, .icon-button).folded-card { background: ButtonFace; border: 1px solid ButtonText; filter: none; }
-    .folded-card::before, .folded-card::after { content: none; }
-  }
 </style>
 </head>
 <body>
@@ -258,8 +225,8 @@
       <button class="button pathway-button" id="pathway-open" type="button" aria-label="Open pathway"
         aria-controls="pathway-drawer" aria-expanded="false"><span class="short-icon" aria-hidden="true">☰</span><span id="app-title">Glycolysis</span></button>
       <div class="reaction-nav" id="reaction-nav" role="group" aria-label="Pathway navigation">
-        <button class="icon-button folded-card" id="previous-reaction" type="button" aria-label="Previous reaction">‹</button>
-        <button class="icon-button folded-card" id="next-reaction" type="button" aria-label="Next reaction">›</button>
+        <button class="icon-button" id="previous-reaction" type="button" aria-label="Previous reaction">‹</button>
+        <button class="icon-button" id="next-reaction" type="button" aria-label="Next reaction">›</button>
       </div>
     </div>
     <div class="reaction-heading">
@@ -270,7 +237,7 @@
     <div class="title-group">
       <button class="button overview-toggle" id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Overview</button>
       <div class="delta-slot"><div class="delta" id="delta" tabindex="0"></div></div>
-      <button class="icon-button folded-card" id="settings-open" type="button" aria-label="Display settings" title="Display settings"
+      <button class="icon-button" id="settings-open" type="button" aria-label="Display settings" title="Display settings"
         aria-controls="settings" aria-expanded="false">⚙</button>
     </div>
   </header>
@@ -309,7 +276,7 @@
       <div class="atom-tooltip overview-tooltip" id="overview-tooltip" aria-hidden="true" hidden></div>
     </div>
     <div class="overview-transport">
-      <button class="button primary folded-card" id="overview-play" type="button">Play pathway</button>
+      <button class="button primary" id="overview-play" type="button">Play pathway</button>
       <button class="button" id="overview-restart" type="button" title="Return to glucose">Restart</button>
       <div class="overview-timeline">
         <input type="range" id="overview-progress" min="0" max="10000" value="0" aria-label="Whole pathway progress">
@@ -328,7 +295,7 @@
     <div class="control-area">
       <div class="transport" id="transport">
         <button class="button" id="prev" type="button" aria-label="Previous keyframe" title="Previous keyframe">‹ Step</button>
-        <button class="button primary folded-card" id="play" type="button">Play</button>
+        <button class="button primary" id="play" type="button">Play</button>
         <button class="button" id="next" type="button" aria-label="Next keyframe" title="Next keyframe">Step ›</button>
         <div id="timeline" class="timeline">
           <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Reaction progress">
@@ -388,7 +355,7 @@
         <label for="upcoming-reactants">Upcoming reactants</label>
         <select id="upcoming-reactants">
           <option value="none">No ghost</option>
-          <option value="ghost">Ghost</option>
+          <option value="ghost" selected>Ghost</option>
           <option value="opaque">Show all reactants</option>
         </select>
       </div>
@@ -1171,10 +1138,8 @@ function drawMoleculeRanges(step, panel, offset) {
   const endpoints = [step.frames[0], step.frames.at(-1)];
   const owners = [transfer?.from, transfer?.to];
   const ranges = transfer ? couplingTerms(step) : [{ value: step.delta, color: step.delta < 0 ? C.donor : C.acceptor }];
-  for (const { group, value, color } of ranges) {
-    const start = baseline + (panel.referenceY ?? 0) + referenceOffset(step, value, 0, energyScale);
-    const end = baseline + (panel.referenceY ?? 0) + referenceOffset(step, value, 1, energyScale);
-    if (Math.abs(end - start) < 7) continue;
+  const lanes = ranges.map(range => {
+    const { group } = range;
     let minX = Infinity;
     let maxX = -Infinity;
     for (const [index, frame] of endpoints.entries()) {
@@ -1187,9 +1152,21 @@ function drawMoleculeRanges(step, panel, offset) {
         maxX = Math.max(maxX, offset + (x + radius) * atomScale);
       }
     }
-    const padding = Math.max(12, 11 * atomScale);
-    const laneLeft = Math.max(left + 10, minX - padding);
-    const laneRight = Math.min(left + width - 10, maxX + padding);
+    return { ...range, minX, maxX };
+  }).filter(lane => Number.isFinite(lane.minX));
+  lanes.sort((a, b) => (a.minX + a.maxX) - (b.minX + b.maxX));
+  const edge = Math.min(12, width * .045);
+  const padding = Math.max(12, 11 * atomScale);
+  // Coupled reactants share the pane, with a small gutter where their lanes meet.
+  const split = lanes.length === 2 ? Math.max(left + width * .28, Math.min(left + width * .72,
+    (lanes[0].maxX + lanes[1].minX) / 2)) : null;
+  for (const [index, { value, color, minX, maxX }] of lanes.entries()) {
+    const start = baseline + (panel.referenceY ?? 0) + referenceOffset(step, value, 0, energyScale);
+    const end = baseline + (panel.referenceY ?? 0) + referenceOffset(step, value, 1, energyScale);
+    if (Math.abs(end - start) < 7) continue;
+    const onLeft = split !== null ? index === 0 : (minX + maxX) / 2 < left + width / 2;
+    const laneLeft = split === null ? Math.max(left + edge, minX - padding) : onLeft ? left + edge : split + edge;
+    const laneRight = split === null ? Math.min(left + width - edge, maxX + padding) : onLeft ? split - edge : left + width - edge;
     if (laneRight - laneLeft < 12) continue;
     const shade = ctx.createLinearGradient(laneLeft, 0, laneRight, 0);
     shade.addColorStop(0, color + "00");
@@ -1198,7 +1175,6 @@ function drawMoleculeRanges(step, panel, offset) {
     shade.addColorStop(1, color + "00");
     ctx.fillStyle = shade;
     ctx.fillRect(laneLeft, Math.min(start, end), laneRight - laneLeft, Math.abs(end - start));
-    const onLeft = (minX + maxX) / 2 < left + width / 2;
     const markerX = onLeft ? laneLeft + 5 : laneRight - 5;
     drawRangeMarker(markerX, start, end, color);
     registerRangeTooltip(markerX, start, end, value, color);
@@ -1548,8 +1524,11 @@ function showAtomTooltip() {
   const tooltip = ui["atom-tooltip"];
   tooltip.hidden = !hit && !energy;
   if (tooltip.hidden) return;
-  tooltip.textContent = hit ? tracedTooltip(hit) : energy.text;
-  setTooltipTint(tooltip, hit ? atoms[hit.element]?.[0] : energy.color);
+  if (hit) renderAtomTooltip(tooltip, hit);
+  else {
+    tooltip.textContent = energy.text;
+    setTooltipTint(tooltip, energy.color);
+  }
   tooltip.style.left = Math.max(4, Math.min(ui.canvas.clientWidth - tooltip.offsetWidth - 4,
     hit ? hit.x + hit.r + 7 : pointer.x + 10)) + "px";
   tooltip.style.top = Math.max(4, (hit?.y ?? pointer.y) - tooltip.offsetHeight - 5) + "px";

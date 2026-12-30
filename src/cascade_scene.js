@@ -135,7 +135,11 @@ function sceneWithAtoms(scene, keep) {
 
 function registerTraceSites(scene, view, mapping, start = 0) {
   if (!mapping) return;
-  for (let i = start; i < atomHitAreas.length; i += 1) atomHitAreas[i].origin = mapping[atomHitAreas[i].id];
+  const provenance = id => ({ origin: mapping[id], stepId: scene.step.id, frameIndex: scene.frameIndex });
+  for (let i = start; i < atomHitAreas.length; i += 1) {
+    const hit = atomHitAreas[i];
+    Object.assign(hit, provenance(hit.id));
+  }
   if (view !== "shapes") return;
   // The simplified rings still expose their mapped vertices as tracing targets.
   for (const glyph of sceneGlyphs(scene, view) ?? []) {
@@ -144,7 +148,7 @@ function registerTraceSites(scene, view, mapping, start = 0) {
     for (const id of ids) {
       const point = scene.positions.get(id);
       if (point && mapping[id]) {
-        atomHitAreas.push({ id, x: point.x, y: point.y, r: Math.max(3, 4 * scene.scale), element: point.element, origin: mapping[id],
+        atomHitAreas.push({ id, x: point.x, y: point.y, r: Math.max(3, 4 * scene.scale), element: point.element, ...provenance(id),
           description: atomDescription(scene, id, point) });
       }
     }
@@ -297,16 +301,23 @@ function drawStation(station, time) {
   const visible = active ? scene : sceneWithAtoms(scene, id => (arrived || !incomingIds.has(id)) && !outgoing.has(id));
   if (outgoing.size) {
     const enzyme = connectedAtoms(visible, visible.step.protein?.anchor);
-    const departure = departures.find(move => time >= move.window.start).window;
-    const fade = intervalProgress(time, departure.start, departure.start + 340);
+    let opacity = 1;
+    for (const { window: { start, end } } of departures) {
+      if (time <= start || time >= end) continue;
+      const passing = (time - start) / (end - start);
+      const fade = intervalProgress(passing, 0, .28) * (1 - intervalProgress(passing, .72, 1));
+      opacity = Math.min(opacity, lerp(1, .18, fade));
+    }
     const waiting = departures.filter(move => time < move.window.start);
     const holding = new Set(waiting.flatMap(move => move.outgoing));
     const retained = sceneWithAtoms(visible, id => holding.has(id));
     const names = new Set(waiting.map(move => mapData().metabolites[move.metabolite].label));
     retained.labels = scene.labels.filter(([, , title]) => names.has(title));
+    const remaining = sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id));
+    const outgoingNames = new Set(departures.map(move => mapData().metabolites[move.metabolite].label));
+    remaining.labels = scene.labels.filter(([, , title]) => !outgoingNames.has(title));
     paint(sceneWithAtoms(visible, id => enzyme.has(id)));
-    paint(sceneWithAtoms(visible, id => !enzyme.has(id) && !holding.has(id)),
-      { opacity: lerp(1, .18, fade), ghost: true });
+    paint(remaining, { opacity, ghost: opacity < 1, labels: opacity === 1 });
     paint(retained, { labels: true });
     return;
   }

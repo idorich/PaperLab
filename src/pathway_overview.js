@@ -491,9 +491,27 @@ function originName(origin) {
   return (Array.isArray(name) ? name[0] : name) || elementNames[element] || element || "atom";
 }
 
-function tracedTooltip(hit) {
-  const origin = originName(hit.origin);
-  return origin && origin !== hit.description ? `${hit.description} · origin ${origin}` : hit.description;
+function tooltipOrigin(hit) {
+  if (!hit.origin) return "";
+  const [index, , id] = hit.origin.split("/");
+  const source = builtIn.steps[Number(index)];
+  if (!source || source.protein && id.startsWith(source.protein.prefix)) return "";
+  if (source.id === hit.stepId) {
+    const names = source.atomNames?.[id];
+    if (!Array.isArray(names) || names[0] === names[hit.frameIndex]) return "";
+  }
+  const name = originName(hit.origin);
+  if (!name || name === hit.description) return "";
+  const [atom, ...context] = name.split(" · ");
+  return (atom === elementNames[hit.element] || atom === hit.element ? context : [atom, ...context]).join(", ");
+}
+
+function renderAtomTooltip(tip, hit) {
+  const [title, ...details] = hit.description.split(" · ");
+  const origin = tooltipOrigin(hit);
+  if (origin) details.push("Origin: " + origin);
+  tip.replaceChildren(node("strong", title), ...details.map(detail => node("div", detail)));
+  setTooltipTint(tip, atoms[hit.element]?.[0]);
 }
 
 function updateTrace() {
@@ -537,8 +555,7 @@ surface.addEventListener("pointermove", event => {
   const tip = mapUI["overview-tooltip"];
   tip.hidden = !hit;
   if (hit) {
-    tip.textContent = tracedTooltip(hit);
-    setTooltipTint(tip, atoms[hit.element]?.[0]);
+    renderAtomTooltip(tip, hit);
     tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, event.clientX + 10)) + "px";
     tip.style.top = Math.max(4, event.clientY - tip.offsetHeight - 6) + "px";
   }

@@ -548,7 +548,7 @@ def histidine(scene, x, y):
 def mutase_scene():
     rows = [
         (0, 330, 43, "Reactants", "3-phosphoglycerate carries the lower phosphate. The enzyme starts with a different phosphate on His8.", "3-PG"),
-        (.25, 326, 27, "Histidine donates phosphate", "The C2 oxygen accepts the phosphoryl group from His8. Glu86 assists proton transfer through a water relay.", "3-PG"),
+        (.25, 326, 45, "Histidine donates phosphate", "The C2 oxygen accepts the phosphoryl group from His8. Glu86 assists proton transfer through a water relay.", "3-PG"),
         (.49, 325, 32, "2,3-BPG intermediate", "Both phosphoryl groups are on the same glycerate. The original group remains at C3.", "2,3-BPG"),
         (.74, 368, 17, "Histidine takes back phosphate", "The original C3 phosphoryl group transfers to His8. Arg59 and His181 help stabilize reactive states in the active site.", "2,3-BPG"),
         (1, 410, 43, "Products", "2-phosphoglycerate keeps the phosphate donated by the enzyme. His8 is rephosphorylated with the original C3 group.", "2-PG"),
@@ -561,12 +561,16 @@ def mutase_scene():
         phosphoglycerate(scene, sx, sy)
         x2, y2 = position(scene, "so2")
         x3, y3 = position(scene, "so3")
+        # The missing arm of the phosphate cross faces its attached nitrogen or oxygen.
         incoming = (hx, hy + BOND, 90) if i == 0 else (
-            ((hx + x2) / 2, (hy + y2) / 2, 0) if i == 1 else (x2, y2 - BOND, -90))
+            ((hx + x2) / 2 + 6, (hy + y2) / 2 + 12, -45) if i == 1 else (x2, y2 - BOND, -90))
         outgoing = (x3 - BOND, y3, 180) if i <= 2 else (
-            ((hx + x3) / 2 - 16, (hy + y3) / 2 - 9, 110) if i == 3 else (hx, hy + BOND, 90))
+            ((hx + x3) / 2 - BOND, (hy + y3) / 2 - 5, 145) if i == 3 else (hx, hy + BOND, 90))
         oriented_phosphate(scene, "loan", *incoming)
         oriented_phosphate(scene, "return", *outgoing)
+        # Match the terminal oxygen order of the incoming 3-PG pose from phosphoglycerate kinase.
+        a, b = scene.atoms["returna"], scene.atoms["returnb"]
+        a[1:3], b[1:3] = b[1:3], a[1:3]
         if i <= 1:
             scene.bond("hisne", "loanP", 1 if i == 0 else .55)
         if i >= 1:

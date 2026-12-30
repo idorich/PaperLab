@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from itertools import permutations
-from math import copysign
+from math import atan2, copysign, tan
 
 from reaction_art import BOND, glyph
 
@@ -56,6 +56,27 @@ def phosphorus_crosses(frame):
             ax * vectors[id_][0] + ay * vectors[id_][1] for id_, (ax, ay) in zip(terminal, axes)))
         for id_, (ax, ay) in zip(terminal, positions):
             atoms[id_] = ["O", px + ax * BOND, py + ay * BOND, atoms[id_][3]]
+
+
+def route_phosphate_oxygens(before, after, prefix):
+    """Keep the terminal oxygen bonds extended as an illustrated phosphate turns."""
+    _, x0, y0, _ = before["atoms"][prefix + "P"]
+    _, x1, y1, _ = after["atoms"][prefix + "P"]
+    shift_x, shift_y = (x1 - x0) / 3, (y1 - y0) / 3
+    arcs = after.setdefault("arcs", {})
+    for suffix in "abc":
+        atom = prefix + suffix
+        _, ox0, oy0, _ = before["atoms"][atom]
+        _, ox1, oy1, _ = after["atoms"][atom]
+        a, b = ox0 - x0, oy0 - y0
+        c, d = ox1 - x1, oy1 - y1
+        # The cubic follows the turn around phosphorus as its center translates.
+        turn = atan2(a * d - b * c, a * c + b * d)
+        tangent = 4 / 3 * tan(turn / 4)
+        arcs[atom] = [
+            ox0 - tangent * b + shift_x, oy0 + tangent * a + shift_y,
+            ox1 + tangent * d - shift_x, oy1 - tangent * c - shift_y,
+        ]
 
 
 def centroid(points):

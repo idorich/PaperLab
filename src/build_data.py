@@ -1,11 +1,12 @@
 from argparse import ArgumentParser
 from base64 import b64encode
 import json
+from math import cos, radians, sin
 from pathlib import Path
 
 from glycolysis_energy import add_conditions
 from glycolysis_scenes import additional_scenes
-from molecule_layout import standardize_molecules
+from molecule_layout import route_phosphate_oxygens, standardize_molecules
 from pathway_overview import handoffs, overview_data
 from reaction_art import (
     ALIGNMENT, BOND, DIAGONAL, HANDOFF, SEPARATION, Scene,
@@ -64,8 +65,8 @@ def transfer_frames(pfk):
             (0, 203, 348, 1, 0, "Reactants", "The teal hydrogen belongs to the C1 hydroxyl. The terminal phosphoryl group starts on ATP."),
             (ALIGNMENT, 203, 348, 1, 0, "Align the reactants", "PFK aligns the reacting oxygen and the terminal group of ATP. Catalytic aspartate accepts the hydroxyl proton during the handoff."),
             (HANDOFF, 235, 299, .5, .5, "Phosphoryl transfer", "The phosphoryl group switches to the sugar oxygen. The dashed contacts depict a schematic handoff."),
-            (SEPARATION, 195, 348, 0, 1, "Products form", "The transferred phosphoryl group is attached to C1. The proton is shown leaving the catalytic site."),
-            (1, 195, 348, 0, 1, "Products", "Fructose 1,6-bisphosphate and ADP separate. The H⁺ marker represents the proton released to the surrounding solution."),
+            (SEPARATION, 161, 348, 0, 1, "Products form", "The transferred phosphoryl group is attached to C1. The proton is shown leaving the catalytic site."),
+            (1, 161, 348, 0, 1, "Products", "Fructose 1,6-bisphosphate and ADP separate. The H⁺ marker represents the proton released to the surrounding solution."),
         ]
     else:
         rows = [
@@ -99,6 +100,15 @@ def transfer_frames(pfk):
                 "cg": ("C", 0, 0, 2),
                 "cb": ("C", 0, -BOND, 3),
             }, [("o", "cg", 1 if t == HANDOFF else 1.5), ("o2", "cg", 2 if t == HANDOFF else 1.5), ("cg", "cb")])
+            if t >= SEPARATION:
+                # Pivot away from the rising product after transfer, keeping the tether in place.
+                angle = radians(-68)
+                pivot_y = ay - BOND
+                for atom in ("basecg", "baseo", "baseo2"):
+                    _, x, y, _ = scene.atoms[atom]
+                    dx, dy = x - ax, y - pivot_y
+                    scene.atoms[atom][1:3] = (ax + cos(angle) * dx - sin(angle) * dy,
+                                             pivot_y + sin(angle) * dx + cos(angle) * dy)
             if t <= ALIGNMENT:
                 scene.atoms["proton"] = ["H", sx + 3, -18, 5]
                 scene.bond("so1", "proton")
@@ -121,6 +131,7 @@ def transfer_frames(pfk):
             frame["arcs"] = {"proton": [sx + 3, ay + 49]}
         if pfk and t == SEPARATION:
             frame["arcs"] = {"proton": [ax - 45, ay + 40]}
+            frame["arcs"].update({atom: scene.atoms[atom][1:3] for atom in ("basecg", "baseo", "baseo2")})
         result.append(frame)
     return result
 
@@ -447,6 +458,12 @@ for step in steps:
 
 moves = handoffs(steps)
 standardize_molecules(steps, moves)
+# Use the standardized positions so the arcs match the final phosphate poses.
+mutase_reactants, donation, intermediate, recovery, mutase_products = steps[7]["frames"]
+route_phosphate_oxygens(mutase_reactants, donation, "loan")
+route_phosphate_oxygens(donation, intermediate, "loan")
+route_phosphate_oxygens(intermediate, recovery, "return")
+route_phosphate_oxygens(recovery, mutase_products, "return")
 
 data = {
     "version": 1,

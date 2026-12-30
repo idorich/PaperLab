@@ -69,6 +69,33 @@ def check_carrier_timing(page):
             assert observed == [name, name, f"ATP: {atp}", f"NADH: {nadh}"], (mode, index, progress, observed)
 
 
+def check_hexokinase_handoff(page):
+    expect(page.locator("#upcoming-reactants")).to_have_value("ghost")
+    appearances = page.evaluate("""() => {
+      const station = overview.layout.stations[0];
+      const move = station.slots[0].departures[0];
+      const { start, end } = move.window;
+      const paint = drawCascadeMolecule;
+      const protein = drawProtein;
+      try {
+        drawProtein = () => {};
+        return [start - 1, (start + end) / 2, end + 1].map(time => {
+          let appearance;
+          drawCascadeMolecule = (scene, mapping, options) => {
+            if (scene.positions.has('ntpa')) appearance = [options.opacity ?? 1, options.labels];
+          };
+          drawStation(station, time);
+          return appearance;
+        });
+      } finally {
+        drawCascadeMolecule = paint;
+        drawProtein = protein;
+      }
+    }""")
+    assert appearances[0] == [1, True] and appearances[2] == [1, True], appearances
+    assert appearances[1][0] < .3, appearances
+
+
 def check_reaction_endpoint(page):
     page.locator("#overview-toggle").click()
     labels = page.evaluate("""() => {
@@ -152,12 +179,30 @@ def check_reaction_interface(page):
     first_step = phase.locator(".step").first
     expect(first_step).to_have_text("01Hexokinase")
     assert "Glucose + ATP" in first_step.get_attribute("title")
+    assert first_step.evaluate("button => getComputedStyle(button).userSelect") == "none"
+    assert first_step.bounding_box()["x"] > phase.locator("summary").bounding_box()["x"]
     phase.locator("summary").click()
     expect(first_step).to_be_hidden()
     phase.locator("summary").press("Enter")
     expect(first_step).to_be_visible()
     first_step.click()
     expect(page.locator("#pathway-drawer")).not_to_be_visible()
+
+
+def check_molecule_tooltips(page):
+    canvas = page.locator("#canvas").bounding_box()
+    tip = page.locator("#atom-tooltip")
+    page.evaluate("selectStep(7); seekProgress(.25)")
+    histidine = page.evaluate("atomHitAreas.find(hit => hit.id === 'hisne')")
+    page.mouse.move(canvas["x"] + histidine["x"], canvas["y"] + histidine["y"])
+    expect(tip.locator("strong")).to_have_text("Nitrogen ε2")
+    expect(tip).to_contain_text("histidine")
+    assert "Origin:" not in tip.inner_text()
+    page.evaluate("selectStep(1)")
+    carbon = page.evaluate("atomHitAreas.find(hit => hit.id === 'sc3')")
+    page.mouse.move(canvas["x"] + carbon["x"], canvas["y"] + carbon["y"])
+    expect(tip.locator("strong")).to_have_text("Carbon 3")
+    expect(tip.locator("div")).to_have_text("Origin: glucose C3")
 
 
 def check_narrow_layout(page):
@@ -190,15 +235,17 @@ def main():
         page.goto(url)
         check_energy_marks(page)
         check_carrier_timing(page)
+        check_hexokinase_handoff(page)
         check_toolbar_help(page)
         check_reaction_endpoint(page)
         check_reaction_interface(page)
+        check_molecule_tooltips(page)
         mobile = browser.new_page(viewport={"width": 320, "height": 608}, is_mobile=True, has_touch=True)
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(url)
         check_narrow_layout(mobile)
         assert not errors, errors
-    print("Energy marks, carrier timing, toolbar help, reaction interface, endpoint, and mobile layout passed.")
+    print("Energy marks, carrier handoff and timing, tooltips, reaction interface, endpoint, and mobile layout passed.")
 
 
 if __name__ == "__main__":
