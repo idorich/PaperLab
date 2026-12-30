@@ -12,6 +12,8 @@
     --surface: #fffdfa;
     --well: #fbf8f1;
     --line: #e0dacf;
+    --card: #f5f0e6;
+    --cut-shadow: 1px 2px 2px #392e231c;
     --text: #263831;
     --muted: #54645b;
     --mint: #286653;
@@ -39,7 +41,7 @@
   .reaction-nav .icon-button:disabled { opacity: .42; cursor: default; background: var(--surface); }
   .reaction-nav .icon-button { font-size: 19px; color: var(--mint); }
   .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
-  .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 650; }
+  .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); font-size: 13px; font-weight: 650; }
   .button:hover { border-color: var(--muted); }
   .button:disabled { opacity: .47; cursor: default; }
   .button.primary { min-width: 72px; background: var(--mint); border-color: var(--mint); color: white; }
@@ -69,8 +71,8 @@
   .menu { position: relative; }
   .menu summary { list-style: none; cursor: pointer; }
   .menu summary::-webkit-details-marker { display: none; }
-  .icon-button { display: grid; width: 36px; height: 36px; place-items: center; background: var(--surface);
-    border: 1px solid var(--line); border-radius: 9px; color: var(--mint); font-size: 19px; line-height: 1; }
+  .icon-button { display: grid; width: 36px; height: 36px; place-items: center; background: var(--card);
+    border: 1px solid var(--line); border-radius: 4px; color: var(--mint); font-size: 19px; line-height: 1; }
   .icon-button:hover { background: #e7f0e9; }
   .flyout { position: absolute; z-index: 4; inset: calc(100% + 8px) 0 auto auto; width: min(325px, calc(100vw - 36px));
     background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
@@ -169,16 +171,14 @@
     .step-menu .flyout { inset: auto auto calc(100% + 8px) 0; }
   }
 /* OVERVIEW STYLE */
-  .button, .icon-button, .step, .overview-station button[aria-current], .station-count,
-  .carrier-badge, .carrier-count, .overview-meter span, .delta {
-    background-image: var(--paper-grain), linear-gradient(156deg, #fff5, #fff0 72%, #51432908);
-    text-shadow: 0 1px #ffffffa0, 0 -1px #463b2017;
+  .button, .icon-button, .step[aria-current], .overview-station button[aria-current],
+  .station-count, .carrier-badge, .carrier-count, .overview-meter span {
+    background-image: var(--paper-grain);
   }
   .button, .icon-button, .step[aria-current], .overview-station button[aria-current] {
-    box-shadow: 0 1px 2px #3e332220, inset 0 1px #fff8;
+    box-shadow: var(--cut-shadow);
   }
-  .button.primary { background-color: var(--mint); text-shadow: 0 1px #1429209c; }
-  .button:active:not(:disabled), .icon-button:active:not(:disabled) { box-shadow: inset 0 1px 2px #3e332226; }
+  .button:active:not(:disabled), .icon-button:active:not(:disabled) { box-shadow: 0 1px 1px #392e2317; }
 </style>
 </head>
 <body>

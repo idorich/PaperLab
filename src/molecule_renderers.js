@@ -34,8 +34,21 @@ function drawContextFragment(scene, id, atom) {
     description: atomDescription(scene, id, atom) });
 }
 
-function drawBallAndStick(scene) {
+function drawBallAndStick(scene, highlight) {
   const { positions, bonds, scale } = scene;
+  if (highlight) {
+    const halo = new Path2D();
+    for (const id of highlight.members) {
+      const atom = positions.get(id);
+      const margin = scene.step.contextFragments?.includes(id) ? 19 : 6;
+      const radius = ((atoms[atom.element] ?? atoms.C)[1] + margin) * scale;
+      halo.moveTo(atom.x + radius, atom.y);
+      halo.arc(atom.x, atom.y, radius, 0, Math.PI * 2);
+      halo.closePath();
+    }
+    ctx.fillStyle = highlight.halo;
+    ctx.fill(halo);
+  }
   for (const { a, b, order } of bonds) {
     const from = positions.get(a);
     const to = positions.get(b);
@@ -149,7 +162,27 @@ function bendImplicitCarbons(scene, points) {
   }
 }
 
-function drawSkeletal(scene) {
+function strokeBacking(path, color, width) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.stroke(path);
+}
+
+function drawSkeletalBacking(scene, points, { members, paper }) {
+  const path = new Path2D();
+  for (const { a, b, order } of scene.bonds) {
+    if (order < .5 || !members.has(a) || !members.has(b)) continue;
+    const from = points.get(a), to = points.get(b);
+    path.moveTo(from.x, from.y);
+    path.lineTo(to.x, to.y);
+  }
+  ctx.save();
+  strokeBacking(path, paper, Math.max(5, 7.5 * scene.scale));
+  ctx.restore();
+}
+
+function drawSkeletal(scene, highlight) {
   const { scale, selected, before, after, bonds, positions, ratio } = scene;
   const alpha = ctx.globalAlpha;
   const fontSize = Math.max(9, Math.min(27, 11.5 * scale));
@@ -163,6 +196,7 @@ function drawSkeletal(scene) {
       halfHeight: fontSize * .49 + 1.3 * scale });
   }
   bendImplicitCarbons(scene, points);
+  if (highlight) drawSkeletalBacking(scene, points, highlight);
   const overrides = frame => new Map((frame.notation?.orders ?? []).map(([a, b, order]) => [bondKey(a, b), order]));
   const startOrders = overrides(before);
   const endOrders = overrides(after);
@@ -629,7 +663,31 @@ function sceneGlyphs(scene, view) {
   if (view === "shapes") return scene.glyphs ?? shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
 }
 
-function drawMoleculeShapes(scene) {
+function drawShapeBacking(scene, glyphs, owners, { members, paper }) {
+  const cutouts = new Set(glyphs.filter(glyph => glyph.opacity > .1 && glyph.spec.members.every(id => members.has(id))));
+  const connectors = new Path2D();
+  for (const { a, b, order } of scene.bonds) {
+    const from = glyphs[owners.get(a)], to = glyphs[owners.get(b)];
+    if (from === to || order < .5 || !cutouts.has(from) || !cutouts.has(to)) continue;
+    const start = polygonPort(from, a, scene) ?? from;
+    const end = polygonPort(to, b, scene) ?? to;
+    connectors.moveTo(start.x, start.y);
+    connectors.lineTo(end.x, end.y);
+  }
+  ctx.save();
+  ctx.translate(.6 * scene.scale, 4 * scene.scale);
+  strokeBacking(connectors, paper, 7.5 * scene.scale);
+  ctx.fillStyle = paper;
+  for (const glyph of cutouts) {
+    const { x, y, radius, spec } = glyph;
+    if (spec.shape === "backbone") continue;
+    glyphPath(spec.shape, x, y, radius);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawMoleculeShapes(scene, highlight) {
   const { step, scale, positions, frameIndex, bonds } = scene;
   const specs = sceneGlyphs(scene, "shapes") ?? stableFragments(step);
   const owners = new Map();
@@ -651,6 +709,7 @@ function drawMoleculeShapes(scene) {
       x: center.reduce((sum, atom) => sum + atom.x, 0) / center.length,
       y: center.reduce((sum, atom) => sum + atom.y, 0) / center.length };
   });
+  if (highlight) drawShapeBacking(scene, glyphs, owners, highlight);
   if (step.protein) {
     const anchor = positions.get(step.protein.anchor);
     const glyph = glyphs[owners.get(step.protein.anchor)];

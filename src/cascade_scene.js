@@ -180,8 +180,7 @@ function paintGhost(scene, view, opacity) {
   const previous = ctx;
   try {
     ctx = ghostContext;
-    drawCarrierHighlight(scene, view);
-    moleculeRenderers[view](scene);
+    moleculeRenderers[view](scene, carrierHighlight(scene));
   } finally { ctx = previous; }
   ctx.save();
   ctx.resetTransform();
@@ -198,8 +197,7 @@ function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghos
   else {
     ctx.save();
     ctx.globalAlpha *= opacity;
-    drawCarrierHighlight(scene, view);
-    moleculeRenderers[view](scene);
+    moleculeRenderers[view](scene, carrierHighlight(scene));
     if (labels) drawSceneLabels(scene, view, false);
     ctx.restore();
   }
@@ -225,7 +223,7 @@ function carrierTone(id) {
   return ["atp", "gtp", "nadh", "nadph", "fadh2"].includes(id) ? "warm" : "cool";
 }
 
-function drawCarrierHighlight(scene, view) {
+function carrierHighlight(scene) {
   if (!mapUI["highlight-carriers"].checked) return;
   const nucleotide = scene.positions.has("ntpa");
   const anchor = nucleotide ? "ntpa" : scene.positions.has("nn1") ? "nn1" : null;
@@ -234,40 +232,8 @@ function drawCarrierHighlight(scene, view) {
   const id = nucleotide ? (members.has("moveP") ? "atp" : "adp") : (members.has("hydride") ? "nadh" : "nad");
   const family = mapUI["highlight-family"].value;
   if (family && family !== mapData().metabolites[id]?.family) return;
-  const path = new Path2D();
-  function surround(point, radius) {
-    path.moveTo(point.x + radius, point.y);
-    path.arc(point.x, point.y, radius, 0, Math.PI * 2);
-    path.closePath();
-  }
-  const glyphs = sceneGlyphs(scene, view)?.filter(glyph => glyph.members.every(id => members.has(id)));
-  if (glyphs?.length) {
-    for (const glyph of glyphs) {
-      const center = centerOf(glyph.center.map(id => scene.positions.get(id)));
-      const shape = Array.isArray(glyph.shape) ? glyph.shape[scene.frameIndex] : glyph.shape;
-      const radius = (glyph.size + 4) * scene.scale;
-      const vertices = glyphVertices[shape];
-      if (!vertices) surround(center, radius);
-      else {
-        for (const [i, [x, y]] of vertices.entries()) {
-          const method = i ? "lineTo" : "moveTo";
-          path[method](center.x + x * radius, center.y + y * radius);
-        }
-        path.closePath();
-      }
-    }
-  } else {
-    for (const id of members) {
-      const atom = scene.positions.get(id);
-      const margin = scene.step.contextFragments?.includes(id) ? 19 : 6;
-      const radius = view === "skeletal" ? 11 : (atoms[atom.element] ?? atoms.C)[1] + margin;
-      surround(atom, radius * scene.scale);
-    }
-  }
-  ctx.save();
-  ctx.fillStyle = carrierTone(id) === "warm" ? "#cf685d6b" : "#8faed656";
-  ctx.fill(path);
-  ctx.restore();
+  const warm = carrierTone(id) === "warm";
+  return { members, halo: warm ? "#cf685d6b" : "#8faed656", paper: warm ? "#e8c4ba" : "#cbd9e9" };
 }
 
 function drawStation(station, time) {

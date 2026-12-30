@@ -345,7 +345,7 @@ def aldolase_scene():
         (.38, "Lysine forms a Schiff base", "Lysine binds C2 through a covalent iminium linkage and the carbonyl oxygen leaves as water. The highlighted hydrogens account for water formation across the condensed proton-relay stages.", "Schiff base", ""),
         (.58, "C3–C4 bond cleaves", "The C4–C6 fragment becomes glyceraldehyde 3-phosphate. The C1–C3 fragment remains attached to lysine as an enamine.", "Bound triose", "G3P"),
         (.79, "Schiff base hydrolyzes", "Water adds to the reprotonated iminium. The animation reuses one water oxygen to account for atoms across these stages.", "Bound triose", "G3P"),
-        (1, "Products", "Dihydroxyacetone phosphate is released from lysine. Each product retains the phosphate from its end of the starting sugar.", "DHAP", "G3P"),
+        (.88, "DHAP is released", "Dihydroxyacetone phosphate is released from lysine. Each product retains the phosphate from its end of the starting sugar.", "DHAP", "G3P"),
     ]
     frames = []
     for i, (t, title, note, right, left) in enumerate(rows):
@@ -361,7 +361,7 @@ def aldolase_scene():
             xs = [348 + (2 - n) * DIAGONAL for n in range(1, 7)]
             ys = [48, 36, 48, 36, 48, 36]
             if i >= 3:
-                xs[3:] = [x - (i - 1) * 18 for x in xs[3:]]
+                xs[3:] = [x - (min(i, 4) - 1) * 18 for x in xs[3:]]
             if i == 5:
                 xs[:3] = [x + 23 for x in xs[:3]]
             if i == 4:
@@ -398,9 +398,10 @@ def aldolase_scene():
             atom = f"waterH{index}"
             put(scene, atom, "H", hx, hy)
             scene.bond(parent, atom)
-        scene.label(352, 109, right)
+        product_label_y = 143 if i == 5 else 109
+        scene.label(352, product_label_y, right)
         if left:
-            scene.label(223 if i == 3 else 191 if i == 4 else 174, 109, left)
+            scene.label(223 if i == 3 else 191, product_label_y, left)
         if i in {2, 3}:
             scene.label(ox, oy - 36, "H₂O")
         frame = snapshot(scene, t, title, note, labels, ("p1", "p6"))
@@ -425,7 +426,7 @@ def aldolase_scene():
     relay_hydrogens = [hydrogen_art(h, "Hydrogen in the water relay") for h in ("waterH1", "waterH2")]
     frames.insert(1, {**frames[0], "t": .08, "title": "Fructose ring in detail",
                       "note": "The five-membered ring is intact. O5 links C5 to C2."})
-    oxygen = glyph(["so2"], ["so2"], "circle", "O", ["OH", "OH", "O", "", "", "OH", "O"], 8, "Oxygen on C2")
+    oxygen = glyph(["so2"], ["so2"], "circle", "O", ["OH", "OH", "O", "", "", "OH", "O", "O"], 8, "Oxygen on C2")
     water = glyph(["so2", "waterH1", "waterH2"], ["so2"], "circle", "O", "H₂O", 13, "Water")
     reveal_trace = left + right
     ring_backbone = backbone_art(reveal_trace, reveal_trace, "Fructose carbon backbone")
@@ -447,6 +448,17 @@ def aldolase_scene():
             backbones = [backbone_art(left, left, "Glyceraldehyde 3-phosphate"),
                          backbone_art(right, right, "C1–C3 fragment")]
         frame["visuals"] = {"shapes": [*backbones, *pieces]}
+    released = frames[-1]
+    frames.append({**released, "t": 1, "title": "Products",
+                   "note": "The products separate. The DHAP drawing turns to match its orientation in the next reaction.",
+                   "productTurn": "sc2", "arcs": {}})
+    dhap = right + ["so2"] + members(atoms, "p1")
+    gap = left + members(atoms, "p6")
+    offsets = {**dict.fromkeys(dhap, 31), **dict.fromkeys(gap, -18)}
+    frames[-1]["atoms"] = {id_: [element, x + offsets.get(id_, 0), y, z]
+                           for id_, (element, x, y, z) in released["atoms"].items()}
+    label_offsets = {"DHAP": 31, "G3P": -18}
+    frames[-1]["labels"] = [[x + label_offsets[name], y, name] for x, y, name in released["labels"]]
     return frames, "sc3", MCSA + "222/", {
         "visuals": frames[-1]["visuals"], "protein": {"prefix": "lys", "anchor": "lyscb", "label": "Lys"},
     }

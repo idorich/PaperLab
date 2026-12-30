@@ -158,6 +158,21 @@ def stable_frames(step, endpoint, ids):
         yield frame
 
 
+def turn_product(released, product, ids):
+    """Approximate a half-turn with a common cubic arc for the intact product."""
+    start, end = released["atoms"], product["atoms"]
+    carbons = [id_ for id_ in ids if start[id_][0] == "C"]
+    sx, sy = centroid([start[id_][1:3] for id_ in carbons])
+    ex, ey = centroid([end[id_][1:3] for id_ in carbons])
+    dx, dy = (ex - sx) / 3, (ey - sy) / 3
+    for id_ in ids:
+        x, y = start[id_][1:3]
+        tx, ty = end[id_][1:3]
+        # The long phosphate end sweeps below the enzyme as the product moves away.
+        product["arcs"][id_] = [x + dx - (y - sy) * 4 / 3, y + dy + (x - sx) * 4 / 3,
+                                 tx - dx + (ty - ey) * 4 / 3, ty - dy - (tx - ex) * 4 / 3]
+
+
 def standardize_molecules(steps, moves):
     """Share the next reactant's stable geometry wherever that metabolite recurs."""
 
@@ -190,9 +205,15 @@ def standardize_molecules(steps, moves):
                     continue
                 visited.add(key)
                 step = steps[index]
+                product = step["frames"][-1]
+                released = step["frames"][-2]
+                turns = endpoint == -1 and product.get("productTurn") in ids
                 # A sugar ring can face the enzyme from either side. Open chains use one common pose.
                 orientations = ((1, 1), (-1, 1)) if name in RINGS else ((1, 1),)
                 for frame in stable_frames(step, endpoint, set(ids)):
-                    pose_template(frame, ids, pose, orientations)
+                    pose_template(frame, ids, pose, ((-1, -1),) if turns and frame is released else orientations)
                     if groups:
                         shared_cutouts(step, frame, groups, mapping)
+                if turns:
+                    turn_product(released, product, ids)
+                    del product["productTurn"]
