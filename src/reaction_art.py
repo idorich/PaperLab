@@ -1,4 +1,4 @@
-from math import cos, radians, sin
+from math import atan2, cos, radians, sin
 
 
 BOND = 24
@@ -27,6 +27,17 @@ class Scene:
     def frame(self, t, title, note):
         return dict(t=t, title=title, note=note, atoms=self.atoms,
                     bonds=self.bonds, labels=self.labels)
+
+
+def amine_hydrogen_positions(scene, nitrogen, backbone):
+    """Project an amine as three evenly spaced bonds on the 2D page."""
+
+    _, x, y, _ = scene.atoms[nitrogen]
+    _, cx, cy, _ = scene.atoms[backbone]
+    direction = atan2(cy - y, cx - x)
+    radius = BOND * .67
+    return [(x + radius * cos(direction + radians(turn)), y + radius * sin(direction + radians(turn)))
+            for turn in (-120, 120)]
 
 
 def phosphate(scene, p, x, y, orientation=1, fourth=False, rotation=None):

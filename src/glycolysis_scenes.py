@@ -1,10 +1,10 @@
 """Mapped, schematic keyframes for seven glycolysis reactions."""
 
-from math import cos, radians, sin
+from math import copysign, cos, radians, sin
 
 from reaction_art import (
     ALIGNMENT, BOND, DIAGONAL, HANDOFF, SEPARATION, Scene,
-    aspartate_art, backbone_art, fructose, glyph, nucleotide, nucleotide_art, nucleotide_notation,
+    amine_hydrogen_positions, aspartate_art, backbone_art, fructose, glyph, nucleotide, nucleotide_art, nucleotide_notation,
     phosphate, phosphate_notation,
 )
 
@@ -209,8 +209,8 @@ def open_hexose(scene, xs, ys, carbonyl, enediol=False, detached_o2=False):
     for i, (x, y) in enumerate(zip(xs, ys), start=1):
         put(scene, f"sc{i}", "C", x, y)
         dx, dy = {
-            1: (-direction * DIAGONAL, -12 if direction == 1 or enediol else 12),
-            6: (direction * DIAGONAL, 12 if direction == 1 else -12),
+            1: (-direction * DIAGONAL, -BOND / 2 if enediol else copysign(BOND / 2, ys[1] - ys[0])),
+            6: (direction * DIAGONAL, copysign(BOND / 2, ys[-2] - ys[-1])),
         }.get(i, (0, -BOND if i % 2 == 0 else BOND))
         if not (i == 2 and detached_o2):
             put(scene, f"so{i}", "O", x + dx, y + dy)
@@ -393,7 +393,7 @@ def aldolase_scene():
         elif i == 4:
             hydrogen_positions = [(ox + 15, oy - 8, "so2"), (nx - 15, ny + 8, "lysn")]
         else:
-            hydrogen_positions = [(nx + 15, ny - 3, "lysn"), (nx - 14, ny + 6, "lysn")]
+            hydrogen_positions = [(hx, hy, "lysn") for hx, hy in amine_hydrogen_positions(scene, "lysn", "lysce")]
         for index, (hx, hy, parent) in enumerate(hydrogen_positions, start=1):
             atom = f"waterH{index}"
             put(scene, atom, "H", hx, hy)

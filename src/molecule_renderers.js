@@ -303,9 +303,9 @@ function cutoutColor(hex) {
   return "rgb(" + channels.join(", ") + ")";
 }
 
-let paperGrain;
-function cardstockGrain() {
-  if (paperGrain) return paperGrain;
+let grainTile;
+function cardstockTile() {
+  if (grainTile) return grainTile;
   const tile = document.createElement("canvas");
   tile.width = tile.height = 64;
   const paint = tile.getContext("2d");
@@ -319,8 +319,13 @@ function cardstockGrain() {
     pixels.data[i + 3] = Math.abs(grain - 128) / 12;
   }
   paint.putImageData(pixels, 0, 0);
-  paperGrain = ctx.createPattern(tile, "repeat");
-  return paperGrain;
+  grainTile = tile;
+  return tile;
+}
+
+let paperGrain;
+function cardstockGrain() {
+  return paperGrain ??= ctx.createPattern(cardstockTile(), "repeat");
 }
 
 function drawLettering(text, x, y, room, size, color, scale) {
@@ -361,6 +366,10 @@ function ringCollapse(spec, scene) {
     const frame = frames[ring.frame];
     const amount = frame === scene.before ? 1 - scene.ratio : frame === scene.after ? scene.ratio : 0;
     if (amount > .001) return { ...ring, amount };
+  }
+  const sides = spec.shape === "hexagon" ? 6 : spec.shape === "pentagon" ? 5 : 0;
+  if (sides && spec.element === "O" && spec.center.length === sides && typeof spec.label === "string") {
+    return { atoms: spec.center, amount: 1, label: spec.label, hide: [] };
   }
   return null;
 }
@@ -505,10 +514,21 @@ function drawBackbone(glyph, scene) {
 }
 
 function polygonPort(glyph, atomId, scene) {
-  if (glyph.spec.shape === "backbone") {
+  if (glyph.spec.shape === "backbone" || glyph.collapse) {
     const atom = scene.positions.get(atomId);
     if (!glyph.collapse) return atom;
-    const ringVertex = glyph.collapse.ports?.[atomId] ?? atomId;
+    let ringVertex = glyph.collapse.ports?.[atomId] ?? atomId;
+    if (!glyph.collapse.atoms.includes(ringVertex)) {
+      const visited = new Set([atomId]);
+      const members = new Set(glyph.spec.members);
+      for (const id of visited) {
+        if (glyph.collapse.atoms.includes(id)) { ringVertex = id; break; }
+        for (const { a, b, order } of scene.bonds) {
+          const next = a === id ? b : b === id ? a : null;
+          if (order > .45 && members.has(next)) visited.add(next);
+        }
+      }
+    }
     const projected = glyph.face.project(scene.positions.get(ringVertex));
     return { x: lerp(atom.x, projected.x, glyph.collapse.amount), y: lerp(atom.y, projected.y, glyph.collapse.amount) };
   }
@@ -654,7 +674,7 @@ function drawMoleculeShapes(scene) {
     } else tab.tip.opacity *= 1 - tab.amount;
     drawOxygenTab(id, tab, scene);
   }
-  glyphs.forEach(glyph => glyph.spec.shape === "backbone" ? drawBackbone(glyph, scene) : drawGlyph(glyph, scale));
+  glyphs.forEach(glyph => glyph.spec.shape === "backbone" || glyph.collapse ? drawBackbone(glyph, scene) : drawGlyph(glyph, scale));
 }
 
 const moleculeRenderers = {

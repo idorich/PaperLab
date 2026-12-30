@@ -169,6 +169,16 @@
     .step-menu .flyout { inset: auto auto calc(100% + 8px) 0; }
   }
 /* OVERVIEW STYLE */
+  .button, .icon-button, .step, .overview-station button[aria-current], .station-count,
+  .carrier-badge, .carrier-count, .overview-meter span, .delta {
+    background-image: var(--paper-grain), linear-gradient(156deg, #fff5, #fff0 72%, #51432908);
+    text-shadow: 0 1px #ffffffa0, 0 -1px #463b2017;
+  }
+  .button, .icon-button, .step[aria-current], .overview-station button[aria-current] {
+    box-shadow: 0 1px 2px #3e332220, inset 0 1px #fff8;
+  }
+  .button.primary { background-color: var(--mint); text-shadow: 0 1px #1429209c; }
+  .button:active:not(:disabled), .icon-button:active:not(:disabled) { box-shadow: inset 0 1px 2px #3e332226; }
 </style>
 </head>
 <body>
@@ -199,7 +209,7 @@
       <div class="overview-meter" id="overview-meter" aria-label="Energy carriers per glucose">
         <span id="overview-atp"></span><span id="overview-nadh"></span>
       </div>
-      <span class="overview-axis-note" title="Pane edge ticks show cumulative net ΔG per glucose. Molecules in coupled reactions follow their own coupled terms. Same-compartment handoffs stay level.">Edge ticks · net ΔG per glucose</span>
+      <span class="overview-axis-note" title="The marks on the sides of each pane show the total change in Gibbs free energy from glucose to that point, in kJ per mole of glucose. Molecules follow their own coupled energy changes.">Pane marks show cumulative ΔG</span>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
     </div>
     <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
@@ -350,7 +360,7 @@
     <summary>Pathway data format</summary>
     <p>Edit a copy of the example JSON and load it above. A version 1 file has a <code>title</code> and a <code>steps</code> array. Each step needs an <code>id</code>, <code>enzyme</code>, and <code>equation</code>. The viewer can display a step from those fields alone.</p>
     <p>Add a <code>delta</code> in kJ/mol for standard ΔG°′. To add animation, supply ordered <code>frames</code> from 0 to 1, with atom IDs mapped to <code>[element, x, y, depth]</code> and bonds given as <code>[atomId, atomId, order]</code>. Layout coordinates use a 620-unit-wide scene centered vertically at zero. Keep the same atom IDs in every frame. Optional <code>profile</code> points describe unitless schematic barrier shapes on the same progress scale. Optional <code>terms</code> hold signed reference-reaction ΔG°′ values.</p>
-    <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the guide’s vertical reference on the molecule drawing.</p>
+    <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
     <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
     <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
     <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
@@ -619,7 +629,7 @@ function buildPathway() {
       button.type = "button";
       button.setAttribute("aria-label", (index + 1) + ". " + step.enzyme + (step.frames ? ", animated" : ""));
       button.title = step.enzyme;
-      button.append(node("span", String(index + 1).padStart(2, "0"), "num"));
+      button.append(node("span", reactionNumber(index), "num"));
       if (step.frames) {
         const dot = node("span", "●", "available");
         dot.setAttribute("aria-hidden", "true");
@@ -662,6 +672,10 @@ function replacePathway(data) {
   selectStep(Math.max(0, data.steps.findIndex(step => step.id === data.defaultStep)));
 }
 
+function reactionNumber(index) {
+  return String(index + 1).padStart(2, "0");
+}
+
 function selectStep(index) {
   pause();
   state.index = index;
@@ -673,7 +687,7 @@ function selectStep(index) {
   });
   const step = current();
   ui["frame-info"].open = false;
-  ui.enzyme.textContent = step.enzyme;
+  ui.enzyme.textContent = `${reactionNumber(index)} · ${step.enzyme}`;
   ui.equation.textContent = step.equation;
   ui["reaction-nav"].hidden = state.data.steps.length < 2;
   for (const [id, neighbor] of [["previous-reaction", index - 1], ["next-reaction", index + 1]]) {
@@ -763,7 +777,7 @@ function updateOptions() {
   ui.terms.hidden = !step.terms;
   const notes = [];
   if (step.coupling) notes.push("The colored traces show hypothetical reference reactions. Their endpoint changes add up to the net ΔG. The animation depicts direct phosphoryl transfer.");
-  if (finite(step.delta)) notes.push("The energy chart uses one scale per plot. Starting heights are display offsets. The moving dots interpolate between endpoints. A bent guide connects the scene to the chart when their vertical layouts differ.");
+  if (finite(step.delta)) notes.push("The energy chart uses one scale per plot. Starting heights are display offsets. The moving dots interpolate between endpoints.");
   if (!step.coupling && step.frames && finite(step.delta)) notes.push("The scene follows the net endpoint change as a unit.");
   if (ui.ranges.checked && finite(step.delta) && (step.frames || hasGraph)) {
     notes.push("The faint ranges span the start and end levels. Hollow marks show the start, and filled marks show the end. The gray marker shows the net change.");
@@ -1040,15 +1054,6 @@ function line(x1, y1, x2, y2, color, width = 1) {
   ctx.stroke();
 }
 
-function guide(x1, x2, y, color, endY = y) {
-  if (x2 <= x1) return;
-  ctx.save();
-  ctx.globalAlpha = .44;
-  ctx.setLineDash([6, 5]);
-  line(x1, y, x2, endY, color, 1.15);
-  ctx.restore();
-}
-
 function couplingTerms(step) {
   return (step.coupling?.groups ?? []).map(group => {
     const [name, value] = step.terms[group.term];
@@ -1080,6 +1085,7 @@ function drawMoleculeRanges(step, panel, offset) {
   const transfer = step.coupling?.transfer;
   if (!transfer && !netTrack(step)) return;
   const endpoints = [step.frames[0], step.frames.at(-1)];
+  const footprint = reactionFootprint(step);
   const owners = [transfer?.from, transfer?.to];
   const ranges = transfer ? couplingTerms(step) : [{ value: step.delta, color: step.delta < 0 ? C.donor : C.acceptor }];
   for (const { group, value, color } of ranges) {
@@ -1112,9 +1118,17 @@ function drawMoleculeRanges(step, panel, offset) {
     const onLeft = (minX + maxX) / 2 < left + width / 2;
     const markerX = onLeft ? laneLeft + 5 : laneRight - 5;
     drawRangeMarker(markerX, start, end, color);
-    if (Math.abs(end - start) >= 28 && laneRight - laneLeft >= 95) {
-      label(signed(value) + " kJ/mol", markerX + (onLeft ? 8 : -8), (start + end) / 2,
-        color, 11, onLeft ? "left" : "right", 650);
+    if (Math.abs(end - start) >= 28 && laneRight - laneLeft >= 65) {
+      const sweptEdge = offset + (onLeft ? footprint.left : footprint.right) * atomScale;
+      const desired = onLeft ? Math.min(markerX - 11, sweptEdge - 8) : Math.max(markerX + 11, sweptEdge + 8);
+      const textX = Math.max(left + 7, Math.min(left + width - 7, desired));
+      if (onLeft ? textX < sweptEdge - 4 : textX > sweptEdge + 4) {
+        ctx.save();
+        ctx.translate(textX, (start + end) / 2);
+        ctx.rotate(-Math.PI / 2);
+        label(signed(value) + " kJ/mol", 0, 0, color, 11, "center", 650);
+        ctx.restore();
+      }
     }
   }
 }
@@ -1178,7 +1192,6 @@ function drawEnergyEndpoints(step, panel) {
       ctx.fillRect(rail - 4, Math.min(start, end), 8, Math.abs(end - start));
       drawRangeMarker(rail, start, end, C.net);
     }
-    if (step.frames && (i > 0 || netTrack(step))) guide(left + 2, x, yAt(state.progress), color);
     if (step.frames) drawCurve(xAt, yAt, color, 1.9, dash);
     dot(x0, start, 3, C.paper, color);
     dot(x1, end, 3, color);
@@ -1352,34 +1365,14 @@ function drawSceneLabels(scene, view, coupledLabels = true) {
 
 /* MOLECULE RENDERERS */
 
-function drawScene(step, panel, plot, stacked) {
+function drawScene(step, panel) {
   const view = moleculeView();
-  const { left, width, baseline } = panel;
   const scene = sampleReactionScene(step, panel, state.progress);
   if (ui.ranges.checked) drawMoleculeRanges(step, panel, scene.offset);
   if (step.protein) {
     const proteinGlyph = sceneGlyphs(scene, view)?.find(glyph => glyph.members.includes(step.protein.anchor));
     drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale,
       !proteinGlyph?.label);
-  }
-  if (plot?.numerical) {
-    if (netTrack(step)) {
-      const right = Math.max(left, ...[...scene.positions.values()].filter(point => !point.protein).map(point => point.x)) + 16 * scene.scale;
-      const y = baseline + panel.referenceY + referenceOffset(step, step.delta, scene.progress, panel.energyScale);
-      const end = left + width - (stacked ? 14 : 0);
-      const chartY = plot.baseline + referenceOffset(step, step.delta, scene.progress, plot.energyScale);
-      if (!stacked && Math.abs(chartY - y) > 1 && end > right) {
-        const bend = end - Math.min(74, (end - right) / 2);
-        guide(right, bend, y, C.net);
-        guide(bend, end, y, C.net, chartY);
-      } else guide(right, end, y, C.net);
-    }
-    for (const { group, value, color } of termTraces(step)) {
-      const offsetY = referenceOffset(step, value, scene.progress, panel.energyScale);
-      const members = [...scene.positions].filter(([id]) => group.prefixes.some(prefix => id.startsWith(prefix)));
-      const right = Math.max(left, ...members.map(([, point]) => point.x)) + 14 * scene.scale;
-      guide(right, left + width - (stacked ? 14 : 0), baseline + offsetY, color);
-    }
   }
   moleculeRenderers[view](scene);
   registerTraceSites(scene, view, detailAtomTrack());
@@ -1423,7 +1416,7 @@ function draw() {
   }
   ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  if (step.frames) drawScene(step, scene, plot, stacked);
+  if (step.frames) drawScene(step, scene);
   if (graph) {
     if (both) {
       if (stacked) line(0, plot.top, width, plot.top, C.grid);
@@ -1663,6 +1656,7 @@ document.addEventListener("keydown", event => {
 });
 /* CASCADE SCENE */
 /* OVERVIEW SCRIPT */
+document.documentElement.style.setProperty("--paper-grain", `url(${cardstockTile().toDataURL()})`);
 new ResizeObserver(draw).observe(ui.canvas.parentElement);
 validate(builtIn);
 replacePathway(builtIn);

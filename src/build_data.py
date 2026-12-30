@@ -4,7 +4,8 @@ from pathlib import Path
 
 from glycolysis_energy import add_conditions
 from glycolysis_scenes import additional_scenes
-from pathway_overview import overview_data
+from molecule_layout import standardize_molecules
+from pathway_overview import handoffs, overview_data
 from reaction_art import (
     ALIGNMENT, BOND, DIAGONAL, HANDOFF, SEPARATION, Scene,
     aspartate_art, backbone_art, fructose, glyph, nucleotide, nucleotide_art, nucleotide_notation,
@@ -443,6 +444,9 @@ for step in steps:
         step["energyTrackY"] = {"pgi": 13, "aldo": 42, "pgm": 54, "eno": 37}[step["id"]]
 
 
+moves = handoffs(steps)
+standardize_molecules(steps, moves)
+
 data = {
     "version": 1,
     "title": "Glycolysis",
@@ -451,7 +455,7 @@ data = {
     "phaseBreak": 5,
     "sources": [["Pathway and standard free energies", THERMO]],
     "steps": steps,
-    "overview": overview_data(steps),
+    "overview": overview_data(steps, moves),
 }
 
 # Verify the illustrated atom identities and bond endpoints across every frame.

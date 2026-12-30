@@ -265,7 +265,7 @@ function drawCarrierHighlight(scene, view) {
     }
   }
   ctx.save();
-  ctx.fillStyle = carrierTone(id) === "warm" ? "#e8ac8057" : "#8faed656";
+  ctx.fillStyle = carrierTone(id) === "warm" ? "#cf685d6b" : "#8faed656";
   ctx.fill(path);
   ctx.restore();
 }
@@ -320,32 +320,31 @@ function prepareHandoff(move, stations) {
   const after = sceneWithAtoms(cascadePose(destination, 0), id => move.incoming.includes(id));
   const start = backboneCenter(before);
   const end = backboneCenter(after);
-  const xs = [...after.positions.values()].map(atom => atom.x);
-  const separation = Math.max(...xs) - Math.min(...xs) + 32 * after.scale;
-  return { before, after, start, end, stagingOffset: (move.window.joinPosition ?? 0) * separation };
-}
-
-function handoffProgress(move, ratio) {
-  const joining = move.window.joinPosition !== null;
-  return { pose: joining ? intervalProgress(ratio, 0, .70) : ease(ratio),
-    join: joining ? intervalProgress(ratio, .78, 1) : 0 };
+  const sameDirection = move.atoms.reduce((score, [a, b]) => score +
+    (before.positions.get(a).x - start.x) * (after.positions.get(b).x - end.x), 0);
+  return { before, after, start, end, mirrored: sameDirection < 0 };
 }
 
 function handoffCenter(move, ratio) {
-  const { start, end, stagingOffset } = overview.layout.motions.get(move);
-  const { pose, join } = handoffProgress(move, ratio);
-  return { x: lerp(start.x, end.x + stagingOffset * (1 - join), pose), y: start.y };
+  const { start, end } = overview.layout.motions.get(move);
+  return { x: lerp(start.x, end.x, ease(ratio)), y: start.y };
 }
 
 function sampleHandoff(move, ratio) {
-  const { before, after, start, end, stagingOffset } = overview.layout.motions.get(move);
-  const { pose: t, join } = handoffProgress(move, ratio);
+  const { before, after, start, end, mirrored } = overview.layout.motions.get(move);
+  const t = ease(ratio);
   const center = handoffCenter(move, ratio);
   const scale = lerp(before.scale, after.scale, t);
+  if (mirrored) {
+    // Viewpoint changes at the handoff. Keep both projected poses intact instead of flattening the ring.
+    const translate = (scene, anchor) => ({ ...scene, positions: new Map([...scene.positions].map(([id, point]) =>
+      [id, { ...point, x: point.x + center.x - anchor.x, y: point.y + center.y - anchor.y }])) });
+    return { center, from: translate(before, start), to: translate(after, end), mirrored };
+  }
   const transformedBefore = new Map(), transformedAfter = new Map();
   for (const [a, b] of move.atoms) {
     const from = before.positions.get(a), to = after.positions.get(b);
-    const x = lerp(from.x, to.x + stagingOffset * (1 - join), t), y = lerp(from.y, to.y, t);
+    const x = lerp(from.x, to.x, t), y = lerp(from.y, to.y, t);
     transformedBefore.set(a, { ...from, x, y });
     transformedAfter.set(b, { ...to, x, y });
   }
@@ -376,22 +375,31 @@ function visibleHandoffs(clip) {
 
 function drawHandoff(move, clip, left, right) {
   const ratio = (overview.time - clip.start) / (clip.end - clip.start);
-  const { from, to, center } = sampleHandoff(move, ratio);
+  const { from, to, center, mirrored } = sampleHandoff(move, ratio);
   if (center.x < left - 160 || center.x > right + 160) return;
-  const joining = move.window.joinPosition !== null;
-  const fade = intervalProgress(ratio, .30, .60);
+  const joining = move.window.joins;
   const targetLane = handoffLane(move, "to");
   const merged = joining && targetLane !== representativeLane(move.to);
-  const visibility = merged ? 1 - intervalProgress(ratio, .83, .995) : 1;
+  const lead = merged && clip.moves.find(other => other.to === move.to && other !== move &&
+    handoffLane(other, "to") === representativeLane(move.to));
+  let visibility = 1;
+  if (lead) {
+    const footprint = overview.layout.motions.get(move).after;
+    const xs = [...footprint.positions.values()].map(atom => atom.x);
+    const width = Math.max(...xs) - Math.min(...xs) + 12 * footprint.scale;
+    visibility = intervalProgress(Math.abs(center.x - handoffCenter(lead, ratio).x), 0, width);
+  }
   const metabolite = mapData().metabolites[move.metabolite];
   const selected = mapUI["highlight-family"].value;
-  const alpha = (selected && selected !== metabolite.family ? .38 : 1) * visibility;
-  drawCascadeMolecule(from, atomTrack(move.from, handoffLane(move, "from")), { opacity: (1 - fade) * alpha });
-  drawCascadeMolecule(to, atomTrack(move.to, targetLane), { opacity: fade * alpha });
-  const visible = fade < .5 ? from : to;
+  const turn = mirrored ? lerp(.72, 1, intervalProgress(Math.abs(ratio - .5), 0, .10)) : 1;
+  const alpha = (selected && selected !== metabolite.family ? .38 : 1) * visibility * turn;
+  const entering = ratio >= .5;
+  const visible = entering ? to : from;
+  const origin = entering ? atomTrack(move.to, targetLane) : atomTrack(move.from, handoffLane(move, "from"));
+  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99 });
   const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
-  if (!merged || ratio < .88) {
-    const name = joining && ratio >= .88 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;
+  if (!merged || ratio < .67) {
+    const name = joining && ratio >= .87 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;
     label(name, center.x, bottom + Math.max(15, 13 * visible.scale), C.text, Math.max(11, 12 * visible.scale), "center", 650);
   }
 }

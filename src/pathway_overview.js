@@ -98,12 +98,11 @@ function buildCascadeTimeline() {
       const joins = [...new Set(moves.map(move => move.to).filter(to => convergence.has(to)))];
       const splits = [...new Set(moves.map(move => move.from))].filter(from => pathwayReactions[from].turns > 1 &&
         new Set(moves.filter(move => move.from === from).map(move => move.to)).size > 1);
-      const handoff = { index, moves, joins, splits, start: time, end: time + (joins.length ? 2350 : splits.length ? 1680 : 1200) };
+      const handoff = { index, moves, joins, splits, start: time, end: time + (joins.length ? 1820 : splits.length ? 1680 : 1200) };
       segments.push(handoff);
       for (const move of moves) {
         const merge = convergence.get(move.to);
-        move.window = { start: handoff.start, end: handoff.end,
-          joinPosition: merge ? merge.indexOf(move) - (merge.length - 1) / 2 : null };
+        move.window = { start: handoff.start, end: handoff.end, joins: Boolean(merge) };
       }
       time = handoff.end;
     }
@@ -134,14 +133,18 @@ function createStationBadge(station, reaction, data) {
   tray.style.left = station.left + station.width - 13 + "px";
   tray.style.top = station.top + station.height - 12 + "px";
   if (mapUI["highlight-carriers"].checked && reaction.carriers) {
-    const carrier = node("span", undefined, "carrier-badge");
-    const name = node("span", undefined, "carrier-name");
-    carrier.append(name);
-    if (reaction.turns > 1) carrier.append(node("span", `×${reaction.turns}`, "carrier-count"));
-    tray.append(carrier);
-    station.carrierBadge = { carrier, name, pair: reaction.carriers };
+    const count = Math.max(...reaction.carriers.map(side => Object.keys(side).length));
+    station.carrierBadges = Array.from({ length: count }, () => {
+      const carrier = node("span", undefined, "carrier-badge");
+      const name = node("span", undefined, "carrier-name");
+      const multiplier = node("span", undefined, "carrier-count");
+      carrier.append(name, multiplier);
+      tray.append(carrier);
+      return { carrier, name, multiplier };
+    });
   }
   if (reaction.turns > 1) {
+    tray.classList.add("station-badges--repeated");
     const count = node("button", `×${reaction.turns}`, "station-count");
     count.type = "button";
     count.title = `${reaction.turns} copies per glucose · show totals`;
@@ -164,19 +167,25 @@ function createStationBadge(station, reaction, data) {
 }
 
 function syncStationBadge(station, data) {
-  const badge = station.carrierBadge;
-  if (!badge) return;
+  if (!station.carrierBadges) return;
   const completed = overview.time >= overview.timeline.reactions[station.index].completedAt;
-  const id = badge.pair[Number(completed)];
-  const carrier = data.metabolites[id];
+  const amounts = Object.entries(data.reactions[station.index].carriers[Number(completed)]);
   const showTotal = station.slots.length > 1 && (station.previewTotals || station.pinTotals);
-  const key = `${id}/${completed}/${Boolean(showTotal)}`;
-  if (badge.state === key) return;
-  badge.state = key;
-  badge.name.textContent = (showTotal ? `${station.slots.length} ` : "") + carrier.label;
-  badge.carrier.dataset.tone = completed ? carrierTone(id) : "pending";
-  badge.carrier.toggleAttribute("data-total", Boolean(showTotal));
-  badge.carrier.title = `${carrier.label} · ${completed ? "after" : "before"} reaction · ${showTotal ? "per glucose" : "per turnover"}`;
+  for (const [index, badge] of station.carrierBadges.entries()) {
+    const amount = amounts[index];
+    badge.carrier.hidden = !amount;
+    if (!amount) continue;
+    const [id, perTurn] = amount;
+    const quantity = perTurn * (showTotal ? station.slots.length : 1);
+    const key = `${id}/${completed}/${quantity}`;
+    if (badge.state === key) continue;
+    badge.state = key;
+    badge.name.textContent = data.metabolites[id].label;
+    badge.carrier.dataset.tone = completed ? carrierTone(id) : "pending";
+    badge.multiplier.hidden = quantity === 1;
+    badge.multiplier.textContent = `×${quantity}`;
+    badge.carrier.title = `${quantity} ${badge.name.textContent} ${showTotal ? "per glucose" : "per turnover"}`;
+  }
 }
 
 function layoutOverview() {
@@ -198,7 +207,7 @@ function layoutOverview() {
   const upper = Math.max(...footprints.map(bounds => -bounds.top));
   const lower = Math.max(...footprints.map(bounds => bounds.bottom));
   const headerHeight = 37;
-  const usable = Math.max(30, height - headerHeight - 69);
+  const usable = Math.max(30, height - headerHeight - 87);
   const pixelsPerEnergy = usable * .44 / (max - min || 1);
   const atomScale = Math.min(2.5, usable * .56 / (upper + lower));
   const y = energy => 14 + headerHeight + upper * atomScale + (energy - min) * pixelsPerEnergy;
@@ -224,7 +233,7 @@ function layoutOverview() {
       ? slots[0].departures.map(move => ({ move, y: y(-route[move.to]) })) : [];
     const station = { step, left, top, width: stationWidth, height: bottom - top, startY, endY, panel, slots, index, branches,
       netStartY: y(-cumulative[index]), netEndY: y(-cumulative[index + 1]) };
-    left += stationWidth + 14;
+    left += stationWidth + (reaction.turns > 1 ? 27 : 14);
     return station;
   });
   mapUI["overview-track"].style.width = left + "px";
@@ -331,9 +340,9 @@ function syncOverview() {
   const completed = overview.timeline.reactions.filter(reaction => overview.time >= reaction.completedAt).length;
   let spent = 0, made = 0, nadh = 0;
   for (const { carriers, turns } of data.reactions.slice(0, completed)) {
-    if (carriers?.[0] === "atp") spent += turns;
-    if (carriers?.[1] === "atp") made += turns;
-    if (carriers?.[1] === "nadh") nadh += turns;
+    spent += (carriers?.[0].atp ?? 0) * turns;
+    made += (carriers?.[1].atp ?? 0) * turns;
+    nadh += (carriers?.[1].nadh ?? 0) * turns;
   }
   const atp = `ATP ${spent} spent · ${made} made · ${signed(made - spent, 0)} net`;
   const nad = `NADH ${nadh} made`;
@@ -368,13 +377,15 @@ function syncMultiplicityPulse(stations) {
   const crosses = time => overview.badgeTime < time && overview.time >= time && overview.time - time < 650;
   for (const clip of overview.timeline.segments) {
     if (!clip.moves) continue;
-    const joined = crosses(lerp(clip.start, clip.end, .79)) ? clip.joins : [];
+    const joinTime = lerp(clip.start, clip.end, .85);
+    for (const index of clip.joins) stations[index].countBadge?.toggleAttribute("data-joined", overview.time >= joinTime);
+    const joined = crosses(joinTime) ? clip.joins : [];
     const split = crosses(clip.start) ? clip.splits : [];
     for (const index of [...joined, ...split]) {
       const badge = stations[index].countBadge;
       if (!badge) continue;
       const frames = prefersReducedMotion()
-        ? [{ backgroundColor: "#fae2a7" }, { backgroundColor: "#e5ecd8" }]
+        ? [{ backgroundColor: "#e1edbf" }, { backgroundColor: "#bcd7ab" }]
         : [{ transform: "scale(1)" }, { transform: "scale(1.23) rotate(-11deg)" },
           { transform: "scale(1.13) rotate(9deg)" }, { transform: "scale(1.04) rotate(-5deg)" }, { transform: "scale(1) rotate(0deg)" }];
       badge.animate(frames, { duration: 780, easing: "ease-in-out" });

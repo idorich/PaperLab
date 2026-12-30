@@ -31,8 +31,9 @@ STAGES = [
 
 # Quantities per enzyme turnover. The second G3P doubles the payoff reactions.
 CARRIERS = {
-    "hk": ("atp", "adp"), "pfk": ("atp", "adp"), "gapdh": ("nad", "nadh"),
-    "pgk": ("adp", "atp"), "pk": ("adp", "atp"),
+    "hk": ({"atp": 1}, {"adp": 1}), "pfk": ({"atp": 1}, {"adp": 1}),
+    "gapdh": ({"nad": 1}, {"nadh": 1}),
+    "pgk": ({"adp": 1}, {"atp": 1}), "pk": ({"adp": 1}, {"atp": 1}),
 }
 ACRONYMS = ("HK", "PGI", "PFK", "ALDO", "TPI", "GAPDH", "PGK", "PGM", "ENO", "PK")
 ORDER = ("hk", "pgi", "pfk", "aldo", "tpi", "gapdh", "pgk", "pgm", "eno", "pk")
@@ -105,7 +106,7 @@ def handoffs(steps):
     return results
 
 
-def overview_data(steps):
+def overview_data(steps, moves):
     assert tuple(step["id"] for step in steps) == ORDER
     assert all(sorted(carbon for _, copy in stage for carbon in copy) == list(GLUCOSE_CARBONS)
                for stage in STAGES)
@@ -113,7 +114,6 @@ def overview_data(steps):
     for index, step in enumerate(steps):
         reactions.append({"label": ACRONYMS[index], "turns": 1 if index < 5 else 2,
                           "carriers": CARRIERS.get(step["id"])})
-    moves = handoffs(steps)
     provenance = [[{atom: f"{i}/{lane}/{atom}" for atom in step["frames"][0]["atoms"]}
                    for lane in range(reaction["turns"])]
                   for i, (step, reaction) in enumerate(zip(steps, reactions))]
