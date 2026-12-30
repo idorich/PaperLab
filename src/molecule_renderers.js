@@ -315,20 +315,21 @@ const glyphShapes = new Set([...Object.keys(glyphVertices), "circle", "pill", "b
 const fusedHexagonCenter = (glyphVertices.fused[0][0] + glyphVertices.fused[6][0]) / 2;
 
 function glyphPath(shape, x, y, radius) {
-  ctx.beginPath();
+  const path = new Path2D();
   if (shape === "circle") {
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    path.arc(x, y, radius, 0, Math.PI * 2);
   } else if (shape === "pill") {
-    ctx.roundRect(x - 1.36 * radius, y - .71 * radius, 2.72 * radius, 1.42 * radius, .4 * radius);
+    path.roundRect(x - 1.36 * radius, y - .71 * radius, 2.72 * radius, 1.42 * radius, .4 * radius);
   } else {
     glyphVertices[shape].forEach(([dx, dy], i) => {
       const px = x + dx * radius;
       const py = y + dy * radius;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      if (i === 0) path.moveTo(px, py);
+      else path.lineTo(px, py);
     });
   }
-  ctx.closePath();
+  path.closePath();
+  return path;
 }
 
 function cutoutColor(hex) {
@@ -378,19 +379,32 @@ function drawLettering(text, x, y, room, size, color, scale) {
   ctx.fillText(text, left, baseline);
 }
 
-function paintCardstock(path, base, scale, rule = "nonzero") {
+function paintOutline(path, { color, radius }, rule = "nonzero") {
+  ctx.save();
+  ctx.fillStyle = ctx.strokeStyle = color;
+  ctx.lineWidth = 2 * radius;
+  ctx.lineJoin = "round";
+  ctx.setLineDash([]);
+  ctx.fill(path, rule);
+  ctx.stroke(path);
+  ctx.restore();
+}
+
+function paintCardstock(path, base, scale, rule = "nonzero", outline) {
+  if (outline) {
+    paintOutline(path, outline, rule);
+    return;
+  }
   ctx.save();
   ctx.shadowColor = "#30291e45";
   ctx.shadowOffsetX = .25 * scale;
   ctx.shadowOffsetY = Math.max(1, 1.55 * scale);
   ctx.shadowBlur = Math.max(1.3, 2.2 * scale);
   ctx.fillStyle = cutoutColor(base);
-  if (path) ctx.fill(path, rule);
-  else ctx.fill(rule);
+  ctx.fill(path, rule);
   ctx.shadowColor = "transparent";
   ctx.fillStyle = cardstockGrain();
-  if (path) ctx.fill(path, rule);
-  else ctx.fill(rule);
+  ctx.fill(path, rule);
   ctx.restore();
 }
 
@@ -417,7 +431,7 @@ function ringFace(collapse, scene) {
   return { x, y, project, points: points.map(project) };
 }
 
-function drawRingFace(glyph, scene, base, color) {
+function drawRingFace(glyph, scene, base, color, outline) {
   const { collapse, face, spec } = glyph;
   const { x, y, points } = face;
   const path = new Path2D();
@@ -431,7 +445,8 @@ function drawRingFace(glyph, scene, base, color) {
     });
     path.closePath();
   }
-  paintCardstock(path, base, scene.scale, "evenodd");
+  paintCardstock(path, base, scene.scale, "evenodd", outline);
+  if (outline) return;
   ctx.save();
   ctx.globalAlpha *= intervalProgress(collapse.amount, .62, .95);
   const radius = Math.min(...points.map(point => Math.hypot(point.x - x, point.y - y)));
@@ -442,16 +457,15 @@ function drawRingFace(glyph, scene, base, color) {
   }
 }
 
-function drawGlyph(glyph, scale) {
+function drawGlyph(glyph, scale, outline) {
   const { x, y, radius, spec, text, protein } = glyph;
   if (glyph.opacity <= .001) return;
   const base = protein ? "#898985" : (atoms[spec.element] ?? atoms.C)[0];
   const color = protein ? "#525350" : ink[spec.element] || "#454745";
   ctx.save();
   ctx.globalAlpha *= glyph.opacity;
-  glyphPath(spec.shape, x, y, radius);
-  paintCardstock(null, base, scale);
-  if (text && radius >= 4.1) {
+  paintCardstock(glyphPath(spec.shape, x, y, radius), base, scale, "nonzero", outline);
+  if (!outline && text && radius >= 4.1) {
     // The six-membered ring is just to the right of the fused silhouette's centroid.
     const fused = spec.shape === "fused";
     const room = radius * (fused ? .96 : spec.shape === "pill" ? 2.19 : 1.55);
@@ -460,7 +474,7 @@ function drawGlyph(glyph, scale) {
   }
   ctx.restore();
   const r = radius * (spec.shape === "pill" || spec.shape === "fused" ? 1.3 : 1);
-  if (glyph.opacity > .15) {
+  if (!outline && glyph.opacity > .15) {
     atomHitAreas.push({ id: spec.center[0], x, y, r, description: spec.name || text || "Molecular fragment" });
   }
 }
@@ -478,6 +492,27 @@ function cardstockStrip(path, from, to, radius) {
   return { nx, ny };
 }
 
+function drawBondOutline(from, to, radius, dash, outline) {
+  const path = new Path2D();
+  if (!dash) {
+    cardstockStrip(path, from, to, radius);
+  } else {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const [on, gap] = dash;
+    for (let distance = 0; distance < length; distance += on + gap) {
+      const start = blendPoint(from, to, distance / length);
+      const end = blendPoint(from, to, Math.min(length, distance + on) / length);
+      cardstockStrip(path, start, end, radius);
+      for (const { x, y } of [start, end]) {
+        path.moveTo(x + radius, y);
+        path.arc(x, y, radius, 0, Math.PI * 2);
+        path.closePath();
+      }
+    }
+  }
+  paintOutline(path, outline);
+}
+
 function engraveDoubleBond({ from, to, nx, ny, order }, scale, color) {
   ctx.save();
   ctx.globalAlpha *= .62 * Math.min(1, order - 1);
@@ -488,14 +523,14 @@ function engraveDoubleBond({ from, to, nx, ny, order }, scale, color) {
   ctx.restore();
 }
 
-function drawBackbone(glyph, scene) {
+function drawBackbone(glyph, scene, outline) {
   const { positions, bonds, scale } = scene;
   const { spec, protein, radius, collapse } = glyph;
   const faceBase = protein ? "#898985" : (atoms[spec.element] ?? atoms.C)[0];
   const faceInk = protein ? "#62625c" : (ink[spec.element] || "#535554");
   const detail = 1 - (collapse?.amount ?? 0);
   if (detail <= .001) {
-    drawRingFace(glyph, scene, faceBase, faceInk);
+    drawRingFace(glyph, scene, faceBase, faceInk, outline);
     return;
   }
   const trace = new Set(spec.trace);
@@ -514,7 +549,7 @@ function drawBackbone(glyph, scene) {
     path.moveTo(x + radius, y);
     path.arc(x, y, radius, 0, Math.PI * 2);
     path.closePath();
-    if (detail > .15) {
+    if (!outline && detail > .15) {
       const description = Object.hasOwn(scene.step.atomNames ?? {}, id)
         ? atomDescription(scene, id, atom) : spec.name || atomDescription(scene, id, atom);
       atomHitAreas.push({ id, x, y, r: radius,
@@ -526,7 +561,7 @@ function drawBackbone(glyph, scene) {
     const from = positions.get(a);
     const to = positions.get(b);
     if (order < .78) {
-      drawBond(from, to, order, moleculeBondColor(from, to), scale, 1.85);
+      drawBond(from, to, order, moleculeBondColor(from, to), scale, 1.85, outline);
       continue;
     }
     // Extend the substituent's cardstock underneath the carbon joint.
@@ -540,11 +575,11 @@ function drawBackbone(glyph, scene) {
     const base = protein && element === "C" ? "#898985" : (atoms[element] ?? atoms.C)[0];
     const color = ink[element] || "#535554";
     ctx.globalAlpha = opacity;
-    paintCardstock(path, base, scale);
-    for (const bond of doubleBonds) engraveDoubleBond(bond, scale, color);
+    paintCardstock(path, base, scale, "nonzero", outline);
+    if (!outline) for (const bond of doubleBonds) engraveDoubleBond(bond, scale, color);
   }
   ctx.restore();
-  if (collapse) drawRingFace(glyph, scene, faceBase, faceInk);
+  if (collapse) drawRingFace(glyph, scene, faceBase, faceInk, outline);
 }
 
 function polygonPort(glyph, atomId, scene) {
@@ -613,7 +648,7 @@ function oxygenTabs(scene, glyphs, owners) {
   return tabs;
 }
 
-function drawOxygenTab(id, tab, scene) {
+function drawOxygenTab(id, tab, scene, outline) {
   const { from, to, radius, order, opacity } = tab;
   if (opacity < .001) return;
   const path = new Path2D();
@@ -624,16 +659,16 @@ function drawOxygenTab(id, tab, scene) {
   path.closePath();
   ctx.save();
   ctx.globalAlpha *= opacity;
-  paintCardstock(path, atoms.O[0], scene.scale);
-  if (order > 1.025) engraveDoubleBond({ from, to, ...normal, order }, scene.scale, ink.O);
+  paintCardstock(path, atoms.O[0], scene.scale, "nonzero", outline);
+  if (!outline && order > 1.025) engraveDoubleBond({ from, to, ...normal, order }, scene.scale, ink.O);
   ctx.restore();
-  if (opacity > .15) {
+  if (!outline && opacity > .15) {
     const description = oxygenDescription(scene, id, scene.positions.get(id));
     atomHitAreas.push({ id, x: to.x, y: to.y, r: radius, description });
   }
 }
 
-function drawGlyphLink(a, b, atomA, atomB, order, scene) {
+function drawGlyphLink(a, b, atomA, atomB, order, scene, outline) {
   const aTab = scene.oxygenTabs?.get(atomA);
   const bTab = scene.oxygenTabs?.get(atomB);
   const joint = aTab?.carbon === atomB ? aTab : bTab?.carbon === atomA ? bTab : null;
@@ -651,7 +686,7 @@ function drawGlyphLink(a, b, atomA, atomB, order, scene) {
   const strip = a.spec.shape === "backbone" || b.spec.shape === "backbone";
   ctx.save();
   ctx.globalAlpha *= alpha;
-  drawBond(from, to, strip ? order : Math.min(1, order), moleculeBondColor(a, b), scene.scale, 1.85);
+  drawBond(from, to, strip ? order : Math.min(1, order), moleculeBondColor(a, b), scene.scale, 1.85, outline);
   ctx.restore();
 }
 
@@ -661,30 +696,6 @@ function shapeLayout(visuals) {
 
 function sceneGlyphs(scene, view) {
   if (view === "shapes") return scene.glyphs ?? shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
-}
-
-function drawShapeBacking(scene, glyphs, owners, { members, paper }) {
-  const cutouts = new Set(glyphs.filter(glyph => glyph.opacity > .1 && glyph.spec.members.every(id => members.has(id))));
-  const connectors = new Path2D();
-  for (const { a, b, order } of scene.bonds) {
-    const from = glyphs[owners.get(a)], to = glyphs[owners.get(b)];
-    if (from === to || order < .5 || !cutouts.has(from) || !cutouts.has(to)) continue;
-    const start = polygonPort(from, a, scene) ?? from;
-    const end = polygonPort(to, b, scene) ?? to;
-    connectors.moveTo(start.x, start.y);
-    connectors.lineTo(end.x, end.y);
-  }
-  ctx.save();
-  ctx.translate(.6 * scene.scale, 4 * scene.scale);
-  strokeBacking(connectors, paper, 7.5 * scene.scale);
-  ctx.fillStyle = paper;
-  for (const glyph of cutouts) {
-    const { x, y, radius, spec } = glyph;
-    if (spec.shape === "backbone") continue;
-    glyphPath(spec.shape, x, y, radius);
-    ctx.fill();
-  }
-  ctx.restore();
 }
 
 function drawMoleculeShapes(scene, highlight) {
@@ -709,31 +720,47 @@ function drawMoleculeShapes(scene, highlight) {
       x: center.reduce((sum, atom) => sum + atom.x, 0) / center.length,
       y: center.reduce((sum, atom) => sum + atom.y, 0) / center.length };
   });
-  if (highlight) drawShapeBacking(scene, glyphs, owners, highlight);
+  const tabs = oxygenTabs(scene, glyphs, owners);
+  const linkedScene = { ...scene, oxygenTabs: tabs };
+  const tabOpacity = new Map();
+  for (const tab of tabs.values()) {
+    if (!tab.phosphate) tabOpacity.set(tab.tip, (tabOpacity.get(tab.tip) ?? 1) * (1 - tab.amount));
+  }
+  // Paint the same silhouettes with a round, fixed-width stroke beneath the original artwork.
+  function paintPieces(outline) {
+    const includes = id => !outline || highlight.members.has(id);
+    for (const { a, b, order } of bonds) {
+      const from = owners.get(a), to = owners.get(b);
+      if (from !== to && order > .025 && includes(a) && includes(b)) {
+        drawGlyphLink(glyphs[from], glyphs[to], a, b, order, linkedScene, outline);
+      }
+    }
+    for (const [id, tab] of tabs) {
+      if (!includes(id) || !includes(tab.carbon)) continue;
+      if (tab.phosphate && includes(tab.tip.spec.center[0])) {
+        const rim = roundPort(tab.tip, tab.to);
+        ctx.save();
+        ctx.globalAlpha *= tab.opacity;
+        drawBond(tab.to, rim, 1, C.bond, scale, 1.85, outline);
+        ctx.restore();
+      }
+      drawOxygenTab(id, tab, scene, outline);
+    }
+    for (const glyph of glyphs) {
+      if (!glyph.spec.members.every(includes)) continue;
+      const piece = tabOpacity.has(glyph) ? { ...glyph, opacity: glyph.opacity * tabOpacity.get(glyph) } : glyph;
+      if (piece.spec.shape === "backbone" || piece.collapse) drawBackbone(piece, scene, outline);
+      else drawGlyph(piece, scale, outline);
+    }
+  }
+  if (highlight) paintPieces({ color: highlight.paper, radius: 3 });
   if (step.protein) {
     const anchor = positions.get(step.protein.anchor);
     const glyph = glyphs[owners.get(step.protein.anchor)];
     const end = polygonPort(glyph, step.protein.anchor, scene) ?? roundPort(glyph, anchor);
     line(anchor.x, anchor.y, end.x, end.y, "#8a8984", Math.max(1.4, 2.5 * scale));
   }
-  const tabs = oxygenTabs(scene, glyphs, owners);
-  const linkedScene = { ...scene, oxygenTabs: tabs };
-  for (const { a, b, order } of bonds) {
-    const from = owners.get(a);
-    const to = owners.get(b);
-    if (from !== to && order > .025) drawGlyphLink(glyphs[from], glyphs[to], a, b, order, linkedScene);
-  }
-  for (const [id, tab] of tabs) {
-    if (tab.phosphate) {
-      const rim = roundPort(tab.tip, tab.to);
-      ctx.save();
-      ctx.globalAlpha *= tab.opacity;
-      drawBond(tab.to, rim, 1, C.bond, scene.scale, 1.85);
-      ctx.restore();
-    } else tab.tip.opacity *= 1 - tab.amount;
-    drawOxygenTab(id, tab, scene);
-  }
-  glyphs.forEach(glyph => glyph.spec.shape === "backbone" || glyph.collapse ? drawBackbone(glyph, scene) : drawGlyph(glyph, scale));
+  paintPieces();
 }
 
 const moleculeRenderers = {

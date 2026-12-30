@@ -226,10 +226,20 @@ function carrierTone(id) {
 function carrierHighlight(scene) {
   if (!mapUI["highlight-carriers"].checked) return;
   const nucleotide = scene.positions.has("ntpa");
-  const anchor = nucleotide ? "ntpa" : scene.positions.has("nn1") ? "nn1" : null;
-  if (!anchor) return;
-  const members = connectedAtoms(scene, anchor);
-  const id = nucleotide ? (members.has("moveP") ? "atp" : "adp") : (members.has("hydride") ? "nadh" : "nad");
+  if (!nucleotide && !scene.positions.has("nn1")) return;
+  const prefix = nucleotide ? "nt" : "n";
+  const members = new Set([...scene.positions.keys()].filter(id => id.startsWith(prefix)));
+  const transfer = scene.step.coupling?.transfer;
+  const incoming = nucleotide ? (transfer && transfer.prefix + "P") : "hydride";
+  // A dashed contact can connect the drawings without making the other substrate part of the carrier.
+  const attached = scene.bonds.some(({ a, b, order }) => order > .5 &&
+    (a === incoming && members.has(b) || b === incoming && members.has(a)));
+  if (attached) {
+    for (const id of scene.positions.keys()) {
+      if (nucleotide ? id.startsWith(transfer.prefix) : id === incoming) members.add(id);
+    }
+  }
+  const id = nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
   const family = mapUI["highlight-family"].value;
   if (family && family !== mapData().metabolites[id]?.family) return;
   const warm = carrierTone(id) === "warm";

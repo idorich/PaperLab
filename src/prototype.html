@@ -1227,7 +1227,7 @@ function drawMechanismProfile(profile, panel, progress) {
 }
 
 const bondKey = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a]);
-function drawBond(from, to, order, color, scale, width = 2.9) {
+function drawBond(from, to, order, color, scale, width = 2.9, outline) {
   if (order <= .025) return;
   const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
   const thickness = Math.max(1.4, width * scale);
@@ -1237,6 +1237,11 @@ function drawBond(from, to, order, color, scale, width = 2.9) {
     const dx = (to.y - from.y) / length * shift;
     const dy = (from.x - to.x) / length * shift;
     ctx.globalAlpha = alpha * opacity;
+    if (outline) {
+      drawBondOutline({ x: from.x + dx, y: from.y + dy }, { x: to.x + dx, y: to.y + dy },
+        thickness / 2, dashed ? [2.3 * scale, 3.2 * scale] : null, outline);
+      return;
+    }
     ctx.lineCap = dashed ? "round" : "butt";
     ctx.setLineDash(dashed ? [2.3 * scale, 3.2 * scale] : []);
     line(from.x + dx, from.y + dy, to.x + dx, to.y + dy, color, thickness);

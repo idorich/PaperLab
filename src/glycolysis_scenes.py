@@ -92,8 +92,8 @@ def kinase_scene(hexokinase):
             (SEPARATION, 197, 348, 1, "Glucose 6-phosphate forms", "The C6 oxygen now links glucose to the transferred phosphoryl group."),
             (1, 197, 348, 1, "Products", "Glucose 6-phosphate and ADP separate. H⁺ marks exchange with the surrounding solution."),
         ]
-        substrate_labels = ["Glucose", "Glucose", "Glucose", "G6P", "G6P"]
-        nt_labels = ["ATP", "ATP", "ATP", "ADP", "ADP"]
+        substrate_labels = ["Glucose", "Glucose", "Glucose → G6P", "G6P", "G6P"]
+        nt_labels = ["ATP", "ATP", "ATP → ADP", "ADP", "ADP"]
         oxygen, donor, acceptor = "so6", "nucleotide", "sugar"
         terms = [["ATP hydrolysis", -30.5], ["Glucose phosphorylation by Pᵢ", 13.8]]
         focus, source = "moveP", MCSA + "651/"
@@ -107,7 +107,7 @@ def kinase_scene(hexokinase):
             (1, 197, 348, 0, "Products", "Pyruvate and ATP separate. The net reaction includes proton uptake from solution."),
         ]
         substrate_labels = ["PEP", "PEP", "PEP", "Enolate", "Pyruvate", "Pyruvate"]
-        nt_labels = ["ADP", "ADP", "ADP", "ATP", "ATP", "ATP"]
+        nt_labels = ["ADP", "ADP", "ADP → ATP", "ATP", "ATP", "ATP"]
         oxygen, donor, acceptor = "so2", "sugar", "nucleotide"
         terms = [["PEP hydrolysis", -62.2], ["ATP formation from ADP + Pᵢ", 30.5]]
         focus, source = "moveP", MCSA + "326/"
