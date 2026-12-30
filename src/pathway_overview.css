@@ -1,15 +1,18 @@
   .overview-title { font-size: clamp(18px, 2vw, 26px); letter-spacing: -.028em; line-height: 1.15; }
   .overview-toggle { color: var(--mint); }
-  .overview-open .reaction-heading, .overview-open .reaction-nav, .overview-open .explorer { display: none; }
+  .overview-open .reaction-heading, .overview-open .reaction-nav, .overview-open .delta-slot, .overview-open .explorer { display: none; }
   .overview { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
   .overview-toolbar, .overview-transport {
     display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px;
     padding: 8px clamp(12px, 2vw, 30px); background: var(--surface) var(--grain-surface); font-size: 13px;
   }
   .overview-toolbar { position: relative; z-index: 1; box-shadow: var(--cut-shadow); }
-  .overview-energy summary { font-size: 12px; color: var(--muted); }
-  .overview-energy summary:hover { color: var(--mint); }
-  .overview-energy .flyout { inset: calc(100% + 8px) auto auto 0; }
+  .overview-energy { position: relative; }
+  .overview-energy-trigger { border: 0; padding: 3px 0; background: transparent; font-size: 12px; color: var(--muted); }
+  .overview-energy-trigger:hover, .overview-energy-trigger[aria-pressed="true"] { color: var(--mint); }
+  .overview-energy .flyout { inset: calc(100% + 4px) auto auto 0; }
+  .overview-toolbar .flyout { visibility: hidden; pointer-events: none; }
+  .overview-toolbar [data-show-help] + .flyout { visibility: visible; }
   .overview-energy .flyout p { margin-top: 7px; }
   .overview-energy-brief { display: none; }
   .overview-highlights { min-inline-size: 0; border: 0; margin: 14px 0 0; padding: 0; }
@@ -20,9 +23,8 @@
   .overview-total { display: block; min-inline-size: 10ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
     background: var(--card) var(--grain-cut); box-shadow: var(--cut-shadow); color: #284138;
     font-weight: 700; text-align: center; white-space: nowrap; cursor: help; }
-  .overview-stat .flyout { inset: calc(100% + 4px) auto auto 0; visibility: hidden;
+  .overview-stat .flyout { inset: calc(100% + 4px) auto auto 0;
     width: max-content; max-width: min(245px, calc(100vw - 108px)); padding: 6px 9px; }
-  .overview-stat:is(:hover, :focus-within) .flyout { visibility: visible; }
   .overview-source { margin-left: auto; font-size: 12px; color: var(--muted); text-underline-offset: 3px; }
   .overview-scroll { position: relative; isolation: isolate; min-height: 0; overflow: auto hidden;
     background-color: var(--page); background: var(--backing-paper); scrollbar-color: #a99b81 #eee6d6; }
@@ -81,16 +83,17 @@
     .carrier-badge { min-width: 42px; height: 32px; font-size: 12px; }
     .overview-transport .button { padding: 5px 9px; }
   }
+  @media (max-width: 580px) {
+    .overview-energy { position: static; }
+    .overview-energy .flyout { inset: calc(100% + 4px) 12px auto auto; }
+  }
   @media (max-width: 430px) {
     .overview-open .header { gap: 6px; }
     .pathway-button { padding-inline: 10px; }
     .pathway-button #app-title { display: none; }
-    .overview-open .title-group { gap: 4px; }
     .overview-toggle { padding-inline: 7px; }
     .overview-source { margin-left: 0; }
-    .overview-energy[open] { order: 1; flex: 1 0 100%; }
-    .overview-energy .flyout { position: static; width: auto; margin-top: 5px; padding: 6px 9px;
-      background: var(--well); box-shadow: none; font-size: 12px; }
+    .overview-energy .flyout { padding: 6px 9px; font-size: 12px; }
     .overview-energy .flyout p { margin-top: 4px; }
     .overview-energy-wide { display: none; }
     .overview-energy-brief { display: block; }

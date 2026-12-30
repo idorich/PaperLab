@@ -23,7 +23,7 @@ def check_energy_marks(page):
                 pixels[i + 1] < 205 && pixels[i + 2] < 195);
             };
             const visibility = [false, true, false].map(open => {
-              mapUI['overview-energy'].open = open;
+              mapUI['overview-energy'].setAttribute('aria-pressed', String(open));
               drawCascade();
               return [tickAt(left + 8, netStartY), tickAt(left + width - 8, netEndY)];
             });
@@ -80,7 +80,8 @@ def check_reaction_endpoint(page):
       } finally { label = drawLabel; }
       return labels;
     }""")
-    assert "Net ΔG" in labels and "Reference reactions · molecule motion" in labels, labels
+    assert {"Net", "PEP", "ADP", "kJ/mol"} <= set(labels), labels
+    assert not any("autoscaled" in label.lower() or "Reference reactions" in label for label in labels)
     assert "Illustrative barriers" in labels and "Forward reaction sequence" in labels, labels
     page.evaluate("selectStep(5)")
     scrub = page.get_by_role("slider", name="Reaction progress")
@@ -96,18 +97,82 @@ def check_reaction_endpoint(page):
     expect(page.locator("#frame-title")).to_have_text("Phosphate attacks")
 
 
+def check_toolbar_help(page):
+    help_triggers = (("#overview-atp", "#overview-atp-breakdown"),
+                     ("#overview-nadh", "#overview-nadh-breakdown"),
+                     ("#overview-energy", "#overview-energy-help"))
+    for trigger, tooltip in help_triggers:
+        page.locator(trigger).hover()
+        expect(page.locator(tooltip)).to_be_visible()
+        assert page.locator(".overview-toolbar [role=tooltip]:visible").count() == 1
+        page.locator(trigger).click()
+        expect(page.locator(tooltip)).to_be_hidden()
+    expect(page.locator("#overview-energy")).to_have_attribute("aria-pressed", "true")
+    page.locator("#overview-energy").click()
+    expect(page.locator("#overview-energy")).to_have_attribute("aria-pressed", "false")
+
+
+def check_reaction_interface(page):
+    page.evaluate("selectStep(0)")
+    buttons = ("#pathway-open", "#previous-reaction", "#next-reaction", "#overview-toggle", "#settings-open")
+    positions = [page.locator(button).bounding_box() for button in buttons]
+    assert [position["x"] for position in positions] == sorted(position["x"] for position in positions)
+    for energy in ("chemical", "biochemical", "red-cell", "cellular"):
+        page.locator("#energy-condition").evaluate("""(select, value) => {
+          select.value = value;
+          select.dispatchEvent(new Event('change'));
+        }""", energy)
+        assert [page.locator(button).bounding_box() for button in buttons] == positions
+
+    assert "Mouse iBMK cells" not in page.locator("#delta").inner_text()
+    assert "iBMK" in page.locator("#delta").get_attribute("title")
+    page.locator("#settings-open").click()
+    for control, help_id in (("#energy-condition", "#energy-condition-help"), ("#playback-mode", "#playback-help")):
+        expect(page.locator(help_id)).to_be_hidden()
+        assert page.locator(control).get_attribute("title")
+    page.locator("#settings-close").click()
+
+    canvas = page.locator("#canvas").bounding_box()
+    bounds = page.evaluate("energyHitAreas.find(area => area.color === C.donor && area.right - area.left === 14)")
+    page.mouse.move(canvas["x"] + bounds["left"] + 1, canvas["y"] + (bounds["top"] + bounds["bottom"]) / 2)
+    tip = page.locator("#atom-tooltip")
+    expect(tip).to_contain_text("kJ/mol")
+    assert tip.evaluate("(tip) => tip.style.getPropertyValue('--tooltip-color')") == bounds["color"]
+    bounds = page.evaluate("energyHitAreas.find(area => area.text.startsWith('ATP hydrolysis'))")
+    page.mouse.move(canvas["x"] + bounds["left"] + 2, canvas["y"] + (bounds["top"] + bounds["bottom"]) / 2)
+    expect(tip).to_contain_text("ATP hydrolysis")
+    expect(tip).to_contain_text("ATP⁴⁻ + H₂O → ADP³⁻ + HPO₄²⁻ + H⁺")
+    atom = page.evaluate("atomHitAreas.findLast(hit => hit.element === 'O')")
+    page.mouse.move(canvas["x"] + atom["x"], canvas["y"] + atom["y"])
+    expect(tip).to_be_visible()
+    assert tip.evaluate("(tip) => tip.style.getPropertyValue('--tooltip-color')") == page.evaluate("atoms.O[0]")
+
+    page.locator("#pathway-open").click()
+    phase = page.locator("#pathway .phase").first
+    first_step = phase.locator(".step").first
+    expect(first_step).to_have_text("01Hexokinase")
+    assert "Glucose + ATP" in first_step.get_attribute("title")
+    phase.locator("summary").click()
+    expect(first_step).to_be_hidden()
+    phase.locator("summary").press("Enter")
+    expect(first_step).to_be_visible()
+    first_step.click()
+    expect(page.locator("#pathway-drawer")).not_to_be_visible()
+
+
 def check_narrow_layout(page):
     page.wait_for_function("overview.layout")
     page.evaluate("seekOverview(overview.timeline.reactions[5].completedAt - 1)")
     closed = page.locator("#overview-scroll").bounding_box()
-    page.locator("#overview-energy summary").tap()
-    explanation = page.locator("#overview-energy .flyout")
-    expect(explanation).to_be_visible()
-    expect(page.locator("#overview-energy-values")).to_contain_text("Step 6")
-    box = explanation.bounding_box()
-    scene = page.locator("#overview-scroll").bounding_box()
-    assert box["y"] + box["height"] <= scene["y"], (box, scene)
-    assert scene["height"] > closed["height"] * .65, (closed, scene)
+    page.locator("#overview-energy").tap()
+    expect(page.locator("#overview-energy")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#overview-energy-help")).to_be_hidden()
+    assert page.locator("#overview-scroll").bounding_box() == closed
+    page.locator("#overview-toggle").tap()
+    expect(page.locator("#delta")).to_be_visible()
+    for button in ("#previous-reaction", "#next-reaction", "#overview-toggle", "#settings-open"):
+        bounds = page.locator(button).bounding_box()
+        assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320, (button, bounds)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
@@ -125,13 +190,15 @@ def main():
         page.goto(url)
         check_energy_marks(page)
         check_carrier_timing(page)
+        check_toolbar_help(page)
         check_reaction_endpoint(page)
+        check_reaction_interface(page)
         mobile = browser.new_page(viewport={"width": 320, "height": 608}, is_mobile=True, has_touch=True)
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(url)
         check_narrow_layout(mobile)
         assert not errors, errors
-    print("Optional ticks, carrier timing, reaction labels, endpoint, and narrow-screen help passed.")
+    print("Energy marks, carrier timing, toolbar help, reaction interface, endpoint, and mobile layout passed.")
 
 
 if __name__ == "__main__":

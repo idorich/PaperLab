@@ -19,6 +19,7 @@ const ghostLayer = document.createElement("canvas");
 const ghostContext = ghostLayer.getContext("2d");
 const overviewEnvelopes = new WeakMap();
 const highlightedFamilies = new Set();
+let toolbarHelp = null;
 const familyLabels = {
   sugar: "Sugars and sugar phosphates", "organic-acid": "Organic acids and derivatives",
   nucleotide: "Nucleotides", "redox-cofactor": "Redox cofactors",
@@ -58,6 +59,7 @@ function showOverview(open, destination) {
   const position = overview.open && overview.timeline ? pathwayPosition() : null;
   pause();
   stopOverview();
+  showToolbarHelp(null);
   overview.open = open;
   overview.hover = null;
   document.body.classList.toggle("overview-open", open);
@@ -323,7 +325,7 @@ function drawCascade() {
   try {
     for (const station of stations) {
       if (station.left > right || station.left + station.width < left) continue;
-      if (mapUI["overview-energy"].open) {
+      if (mapUI["overview-energy"].getAttribute("aria-pressed") === "true") {
         const { left: x, width: w } = station;
         line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
         line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
@@ -394,11 +396,9 @@ function syncOverview() {
     updateCarrierTally(id, data.metabolites[id].label, made, used);
   }
   const stations = overview.layout.stations;
-  if (mapUI["overview-energy"].open) {
-    const { netStart, netEnd } = stations[index];
-    const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol glucose`;
-    if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
-  }
+  const { netStart, netEnd } = stations[index];
+  const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol glucose`;
+  if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
     const button = stations[i].headerButton;
     stations[i].sheet.toggleAttribute("data-active", i === index);
@@ -538,6 +538,7 @@ surface.addEventListener("pointermove", event => {
   tip.hidden = !hit;
   if (hit) {
     tip.textContent = tracedTooltip(hit);
+    setTooltipTint(tip, atoms[hit.element]?.[0]);
     tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, event.clientX + 10)) + "px";
     tip.style.top = Math.max(4, event.clientY - tip.offsetHeight - 6) + "px";
   }
@@ -582,7 +583,30 @@ mapUI["highlight-families"].addEventListener("change", ({ target }) => {
   else highlightedFamilies.delete(target.value);
   drawCascade();
 });
-mapUI["overview-energy"].addEventListener("toggle", () => { drawCascade(); syncOverview(); });
+function showToolbarHelp(trigger) {
+  toolbarHelp?.removeAttribute("data-show-help");
+  toolbarHelp = trigger;
+  trigger?.setAttribute("data-show-help", "");
+}
+for (const id of ["overview-atp", "overview-nadh", "overview-energy"]) {
+  const trigger = mapUI[id];
+  const dismiss = () => { if (toolbarHelp === trigger) showToolbarHelp(null); };
+  trigger.addEventListener("pointerenter", event => {
+    if (event.pointerType !== "touch") showToolbarHelp(trigger);
+  });
+  trigger.addEventListener("pointerleave", dismiss);
+  trigger.addEventListener("focus", () => {
+    if (trigger.matches(":focus-visible")) showToolbarHelp(trigger);
+  });
+  trigger.addEventListener("blur", dismiss);
+  trigger.addEventListener("click", dismiss);
+  trigger.addEventListener("keydown", event => { if (event.key === "Escape") dismiss(); });
+}
+mapUI["overview-energy"].addEventListener("click", event => {
+  const trigger = event.currentTarget;
+  trigger.setAttribute("aria-pressed", String(trigger.getAttribute("aria-pressed") !== "true"));
+  drawCascade();
+});
 mapUI["upcoming-reactants"].addEventListener("change", drawCascade);
 const representationPreference = "paperlab.molecule-view";
 try {

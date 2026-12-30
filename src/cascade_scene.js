@@ -144,7 +144,7 @@ function registerTraceSites(scene, view, mapping, start = 0) {
     for (const id of ids) {
       const point = scene.positions.get(id);
       if (point && mapping[id]) {
-        atomHitAreas.push({ id, x: point.x, y: point.y, r: Math.max(3, 4 * scene.scale), origin: mapping[id],
+        atomHitAreas.push({ id, x: point.x, y: point.y, r: Math.max(3, 4 * scene.scale), element: point.element, origin: mapping[id],
           description: atomDescription(scene, id, point) });
       }
     }

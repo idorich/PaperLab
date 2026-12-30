@@ -65,7 +65,7 @@ function drawBallAndStick(scene, highlights = []) {
     const r = radius * scale;
     dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
     dot(x, y, r, protein ? (proteinAtoms[atom.element] || "#81817d") : fill);
-    atomHitAreas.push({ id, x, y, r, description: atomDescription(scene, id, atom) });
+    atomHitAreas.push({ id, x, y, r, element: atom.element, description: atomDescription(scene, id, atom) });
   }
 }
 
@@ -230,7 +230,7 @@ function drawSkeletal(scene, highlights = []) {
       label(atom.text, atom.x, atom.y + .3, color, fontSize, "center", 750);
     }
     const r = atom.text ? Math.max(atom.halfWidth, atom.halfHeight) : Math.max(4, 4 * scale);
-    atomHitAreas.push({ id, x: atom.x, y: atom.y, r, description: atomDescription(scene, id, atom) });
+    atomHitAreas.push({ id, x: atom.x, y: atom.y, r, element: atom.element, description: atomDescription(scene, id, atom) });
   }
   ctx.restore();
 }
@@ -484,7 +484,7 @@ function drawRingFace(glyph, scene, base, color, outline) {
   drawLettering(collapse.label, x, y, radius * 1.52, Math.min(radius * .67, 16 * scene.scale), color, scene.scale);
   ctx.restore();
   if (collapse.amount > .5) {
-    atomHitAreas.push({ id: spec.center[0], x, y, r: radius, description: collapse.label });
+    atomHitAreas.push({ id: spec.center[0], x, y, r: radius, element: spec.element, description: collapse.label });
   }
 }
 
@@ -506,7 +506,7 @@ function drawGlyph(glyph, scale, outline) {
   ctx.restore();
   const r = radius * (spec.shape === "pill" || spec.shape === "fused" ? 1.3 : 1);
   if (!outline && glyph.opacity > .15) {
-    atomHitAreas.push({ id: spec.center[0], x, y, r, description: spec.name || text || "Molecular fragment" });
+    atomHitAreas.push({ id: spec.center[0], x, y, r, element: spec.element, description: spec.name || text || "Molecular fragment" });
   }
 }
 
@@ -583,7 +583,7 @@ function drawBackbone(glyph, scene, outline) {
     if (!outline && detail > .15) {
       const description = Object.hasOwn(scene.step.atomNames ?? {}, id)
         ? atomDescription(scene, id, atom) : spec.name || atomDescription(scene, id, atom);
-      atomHitAreas.push({ id, x, y, r: radius,
+      atomHitAreas.push({ id, x, y, r: radius, element,
         description: element === "O" ? oxygenDescription(scene, id, atom) : description });
     }
   }
@@ -695,7 +695,7 @@ function drawOxygenTab(id, tab, scene, outline) {
   ctx.restore();
   if (!outline && opacity > .15) {
     const description = oxygenDescription(scene, id, scene.positions.get(id));
-    atomHitAreas.push({ id, x: to.x, y: to.y, r: radius, description });
+    atomHitAreas.push({ id, x: to.x, y: to.y, r: radius, element: "O", description });
   }
 }
 

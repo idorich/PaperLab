@@ -38,6 +38,16 @@ REACTIONS = {
     "pk": (("PEP3-", "ADP3-", "H+"), ("pyruvate-", "ATP4-")),
 }
 
+# Ionic reference reactions that sum to the net equations for the coupled steps.
+ATP_HYDROLYSIS_EQUATION = "ATP⁴⁻ + H₂O → ADP³⁻ + HPO₄²⁻ + H⁺"
+ATP_FORMATION_EQUATION = "ADP³⁻ + HPO₄²⁻ + H⁺ → ATP⁴⁻ + H₂O"
+PHOSPHATE_TRANSFER_REFERENCES = {
+    "hk": "Glucose + HPO₄²⁻ → G6P²⁻ + H₂O",
+    "pfk": "F6P²⁻ + HPO₄²⁻ → F1,6BP⁴⁻ + H₂O",
+    "pgk": "1,3-BPG⁴⁻ + H₂O → 3-PG³⁻ + HPO₄²⁻ + H⁺",
+    "pk": "PEP³⁻ + H₂O → Pyruvate⁻ + HPO₄²⁻",
+}
+
 # Park et al., Supplementary Table 4, iBMK column. Hexokinase uses the
 # separately labeled erythrocyte estimate because that table starts at PGI.
 CELLULAR = {
@@ -77,6 +87,11 @@ def add_conditions(step):
         # both terms use the selected condition and add up to its net ΔG.
         atp = next(group["term"] for group in step["coupling"]["groups"] if "nt" in group["prefixes"])
         sign = -1 if step_id in {"pgk", "pk"} else 1
+        for group in step["coupling"]["groups"]:
+            if group["term"] == atp:
+                group["referenceEquation"] = ATP_HYDROLYSIS_EQUATION if sign == 1 else ATP_FORMATION_EQUATION
+            else:
+                group["referenceEquation"] = PHOSPHATE_TRANSFER_REFERENCES[step_id]
         hydrolysis = reaction_energy(("ATP4-", "H2O"), ("ADP3-", "HPO4(2-)", "H+"))
         cell_hydrolysis = (ERYTHROCYTE_ATP_HYDROLYSIS if step_id == "hk" else
                            -30.5 + .0083144626 * 310.15 * log(.000569 * .00583 / .00467))
@@ -87,7 +102,7 @@ def add_conditions(step):
             mode["terms"] = terms
             if mode is chemical:
                 terms[atp][0] = "ATP⁴⁻ hydrolysis" if sign == 1 else "ATP⁴⁻ formation"
-                chemical["note"] += " ATP⁴⁻ hydrolysis refers to ATP⁴⁻ + H₂O → ADP³⁻ + HPO₄²⁻ + H⁺."
+                chemical["note"] += f" ATP⁴⁻ hydrolysis refers to {ATP_HYDROLYSIS_EQUATION}."
             elif step_id != "hk":
                 mode["note"] += " The ATP term is an approximate concentration correction to the −30.5 kJ/mol reference."
     if "coupling" in step:
