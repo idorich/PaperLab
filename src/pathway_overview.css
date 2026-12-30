@@ -1,6 +1,6 @@
-  .overview-title { font-size: clamp(18px, 2vw, 26px); letter-spacing: -.035em; line-height: 1.15; }
+  .overview-title { font-size: clamp(18px, 2vw, 26px); letter-spacing: -.028em; line-height: 1.15; }
   .overview-toggle { color: var(--mint); }
-  .overview-open .reaction-heading, .overview-open .header .delta, .overview-open .explorer { display: none; }
+  .overview-open .reaction-heading, .overview-open .reaction-nav, .overview-open .explorer { display: none; }
   .overview { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
   .overview-toolbar, .overview-transport {
     display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px;
@@ -17,8 +17,9 @@
   .overview-highlights .options { gap: 4px; margin: 0; }
   .overview-meter { display: flex; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
   .overview-stat { position: relative; }
-  .overview-total { display: block; min-inline-size: 8.5ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
-    background: var(--card) var(--grain-cut); box-shadow: var(--cut-shadow); text-align: center; white-space: nowrap; cursor: help; }
+  .overview-total { display: block; min-inline-size: 10ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
+    background: var(--card) var(--grain-cut); box-shadow: var(--cut-shadow); color: #284138;
+    font-weight: 700; text-align: center; white-space: nowrap; cursor: help; }
   .overview-stat .flyout { inset: calc(100% + 4px) auto auto 0; visibility: hidden;
     width: max-content; max-width: min(245px, calc(100vw - 108px)); padding: 6px 9px; }
   .overview-stat:is(:hover, :focus-within) .flyout { visibility: visible; }
@@ -37,7 +38,7 @@
   .overview-station { position: absolute; inset: auto; z-index: 2; display: flex; align-items: center; flex-wrap: wrap;
     gap: 5px 10px; padding: 0 8px; pointer-events: none; }
   .overview-station button { display: block; border: 0; padding: 5px 8px; border-radius: 2px 4px 2px 3px;
-    background: #e9e1c9 var(--grain-cut); font-size: 14px; line-height: 1.2; font-weight: 650; text-align: left; pointer-events: auto; }
+    background: #e9e1c9 var(--grain-cut); font-size: 14px; line-height: 1.2; font-weight: 700; text-align: left; pointer-events: auto; }
   .overview-station button:hover { background-color: var(--card-hover); }
   .overview-station button[aria-current="step"] { color: #234734; background-color: var(--mint-paper); }
   .station-badges { position: absolute; z-index: 2; display: flex; align-items: center; gap: 15px;
@@ -82,8 +83,8 @@
   }
   @media (max-width: 430px) {
     .overview-open .header { gap: 6px; }
-    .overview-open .pathway-button { padding-inline: 8px; }
-    .overview-open .pathway-button #app-title { display: none; }
+    .pathway-button { padding-inline: 10px; }
+    .pathway-button #app-title { display: none; }
     .overview-open .title-group { gap: 4px; }
     .overview-toggle { padding-inline: 7px; }
     .overview-source { margin-left: 0; }
