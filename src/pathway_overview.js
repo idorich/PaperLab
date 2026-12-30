@@ -167,7 +167,7 @@ function createStationBadge(station, reaction, data) {
     tray.classList.add("station-badges--repeated");
     const count = node("button", `×${reaction.turns}`, "station-count");
     count.type = "button";
-    count.dataset.tooltip = `${reaction.turns} copies per glucose · show totals`;
+    count.dataset.tooltip = `${reaction.turns} copies per glucose`;
     count.setAttribute("aria-label", count.dataset.tooltip);
     count.setAttribute("aria-pressed", "false");
     const previewTotals = show => { station.previewTotals = show; syncStationBadge(station, data); };
