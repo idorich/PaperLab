@@ -186,8 +186,8 @@ function createStationBadge(station, reaction, data) {
 
 function syncStationBadge(station, data) {
   if (!station.carrierBadges) return;
-  const completed = overview.time >= overview.timeline.reactions[station.index].completedAt;
-  const amounts = Object.entries(data.reactions[station.index].carriers[Number(completed)]);
+  const product = station.carrierProduct;
+  const amounts = Object.entries(data.reactions[station.index].carriers[Number(product)]);
   const showTotal = station.slots.length > 1 && (station.previewTotals || station.pinTotals);
   for (const [index, badge] of station.carrierBadges.entries()) {
     const amount = amounts[index];
@@ -195,11 +195,11 @@ function syncStationBadge(station, data) {
     if (!amount) continue;
     const [id, perTurn] = amount;
     const quantity = perTurn * (showTotal ? station.slots.length : 1);
-    const key = `${id}/${completed}/${quantity}`;
+    const key = `${id}/${product}/${quantity}`;
     if (badge.state === key) continue;
     badge.state = key;
     badge.name.textContent = data.metabolites[id].label;
-    badge.carrier.dataset.tone = completed ? carrierTone(id) : "pending";
+    badge.carrier.dataset.tone = product ? carrierTone(id) : "pending";
     badge.multiplier.hidden = quantity === 1;
     badge.multiplier.textContent = `×${quantity}`;
     badge.carrier.title = `${quantity} ${badge.name.textContent} ${showTotal ? "per glucose" : "per turnover"}`;
@@ -325,9 +325,9 @@ function drawCascade() {
       ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
       ctx.lineWidth = 1;
       ctx.stroke();
-      line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
-      line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
       if (mapUI["overview-energy"].open) {
+        line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
+        line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
         label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
         label(signed(station.netEnd), x + w - 5, station.netEndY - 9, C.muted, 10, "right", 650);
       }
@@ -364,9 +364,19 @@ function moveCamera(immediate) {
   scroller.scrollLeft = immediate ? target : lerp(scroller.scrollLeft, target, .2);
 }
 
+function carrierProductShown(step, reaction, progress) {
+  if (!reaction.carriers || progress <= 0) return false;
+  if (progress >= 1) return true;
+  const atoms = step.frames[0].atoms;
+  const nucleotide = Object.hasOwn(atoms, "ntpa");
+  if (!nucleotide && !Object.hasOwn(atoms, "nn1")) return false;
+  const bonds = sampleReactionBonds(...framePair(step.frames, progress));
+  return Object.hasOwn(reaction.carriers[1], carrierSpecies(step, bonds, nucleotide));
+}
+
 function syncOverview() {
   if (!overview.open || !overview.timeline || !overview.layout) return;
-  const { index, clip } = pathwayPosition();
+  const { index, progress, clip } = pathwayPosition();
   const data = mapData();
   const name = state.data.steps[index].enzyme;
   const stage = clip.moves ? `${clip.joins.length ? "Converging" : clip.splits.length ? "Splitting" : "Handoff"} · ${clip.moves.map(move => data.metabolites[move.metabolite].label)
@@ -375,11 +385,11 @@ function syncOverview() {
   const position = mapUI["overview-progress"];
   position.value = Math.round(overview.time / overview.timeline.duration * Number(position.max));
   position.setAttribute("aria-valuetext", stage);
-  const completed = overview.timeline.reactions.filter(reaction => overview.time >= reaction.completedAt).length;
-  const finished = data.reactions.slice(0, completed);
+  const changedHere = carrierProductShown(state.data.steps[index], data.reactions[index], progress);
+  const shownChanges = data.reactions.slice(0, index + Number(changedHere));
   for (const id of ["atp", "nadh"]) {
-    const used = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[0][id] ?? 0) * turns, 0);
-    const made = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[1][id] ?? 0) * turns, 0);
+    const used = shownChanges.reduce((sum, { carriers, turns }) => sum + (carriers?.[0][id] ?? 0) * turns, 0);
+    const made = shownChanges.reduce((sum, { carriers, turns }) => sum + (carriers?.[1][id] ?? 0) * turns, 0);
     updateCarrierTally(id, data.metabolites[id].label, made, used);
   }
   const stations = overview.layout.stations;
@@ -394,6 +404,7 @@ function syncOverview() {
       if (i === index) element.setAttribute("aria-current", "step");
       else element.removeAttribute("aria-current");
     }
+    stations[i].carrierProduct = i < index || i === index && changedHere;
     syncStationBadge(stations[i], data);
   }
   syncMultiplicityPulse(stations);

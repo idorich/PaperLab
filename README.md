@@ -6,7 +6,7 @@ PaperLab builds a self-contained glycolysis explorer from the Python reaction da
 
 Run `python src/build_data.py` from the repository root to regenerate `index.html`. Open the generated file in a browser and reload it after each build. Pass `--preview PATH` to also refresh a bookmarked preview file elsewhere on this PC.
 
-Run `python tests/check_overview.py` to check the energy marks, reaction slider, and narrow-screen help with Python Playwright. Pass `--chromium PATH` to use an installed browser binary.
+Run `python tests/check_overview.py` to check the optional energy marks, carrier timing, reaction slider, and narrow-screen help with Python Playwright. Pass `--chromium PATH` to use an installed browser binary.
 
 Keep drafts on a local working branch. GitHub Pages publishes from `main` in the public repository. After milestone approval, verify the build and interaction, fetch `origin/main`, and integrate the approved milestone into the publishing branch. Push explicitly to `origin/main` and verify the result at the [public site](https://idorich.github.io/PaperLab/).
 

@@ -245,6 +245,16 @@ function carrierTone(id) {
   return ["atp", "gtp", "nadh", "nadph", "fadh2"].includes(id) ? "warm" : "cool";
 }
 
+function carrierSpecies(step, bonds, nucleotide) {
+  const prefix = step.coupling?.transfer?.prefix;
+  const movingAtom = nucleotide ? prefix && prefix + "P" : "hydride";
+  const carrierSite = nucleotide ? "ntbridge" : "nc4";
+  // Use the drawn bond order for both the molecule highlight and the carrier count.
+  const attached = bonds.some(({ a, b, order }) => order > .5 &&
+    (a === movingAtom && b === carrierSite || b === movingAtom && a === carrierSite));
+  return nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
+}
+
 function carrierHighlight(scene) {
   const energy = mapUI["highlight-carriers"].checked;
   if (!energy && !highlightedFamilies.size) return;
@@ -252,17 +262,12 @@ function carrierHighlight(scene) {
   if (!nucleotide && !scene.positions.has("nn1")) return;
   const prefix = nucleotide ? "nt" : "n";
   const members = new Set([...scene.positions.keys()].filter(id => id.startsWith(prefix)));
-  const transfer = scene.step.coupling?.transfer;
-  const incoming = nucleotide ? (transfer && transfer.prefix + "P") : "hydride";
-  // A dashed contact can connect the drawings without making the other substrate part of the carrier.
-  const attached = scene.bonds.some(({ a, b, order }) => order > .5 &&
-    (a === incoming && members.has(b) || b === incoming && members.has(a)));
-  if (attached) {
+  const id = carrierSpecies(scene.step, scene.bonds, nucleotide);
+  if (id === "atp") {
     for (const id of scene.positions.keys()) {
-      if (nucleotide ? id.startsWith(transfer.prefix) : id === incoming) members.add(id);
+      if (id.startsWith(scene.step.coupling.transfer.prefix)) members.add(id);
     }
-  }
-  const id = nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
+  } else if (id === "nadh") members.add("hydride");
   if (!energy) return highlightedFamilies.has(mapData().metabolites[id]?.family) ? { members, ...familyHighlight } : undefined;
   const warm = carrierTone(id) === "warm";
   return { members, halo: warm ? "#cf685d6b" : "#8faed656", paper: warm ? "#e8c4ba" : "#cbd9e9" };

@@ -881,7 +881,7 @@ function updateOptions() {
   ui.terms.hidden = !step.terms;
   const notes = [];
   if (step.coupling) notes.push("The colored traces show hypothetical reference reactions. Their endpoint changes add up to the net ΔG. The animation depicts direct phosphoryl transfer.");
-  if (finite(step.delta)) notes.push("The energy chart uses one scale per plot. Starting heights are display offsets. The moving dots interpolate between endpoints.");
+  if (finite(step.delta)) notes.push("The signed net ΔG is for the forward reaction under the selected conditions. Starting heights are display offsets, and the dots interpolate between endpoints.");
   if (!step.coupling && step.frames && finite(step.delta)) notes.push("The scene follows the net endpoint change as a unit.");
   if (ui.ranges.checked && finite(step.delta) && (step.frames || hasGraph)) {
     notes.push("The faint ranges span the start and end levels. Hollow marks show the start, and filled marks show the end. The gray marker shows the net change.");
@@ -1255,7 +1255,8 @@ function plotLayout(step, left, top, width, height) {
   const numerical = finite(step.delta);
   const mechanismHeight = step.profile ? numerical ? Math.min(170, Math.max(86, height * .29)) : height : 0;
   const mechanismTop = top + height - mechanismHeight;
-  const yMin = top + 38 + 15 * couplingTerms(step).length;
+  const termCount = couplingTerms(step).length;
+  const yMin = top + 38 + (termCount ? 15 * (termCount + 1) : 0);
   const yMax = Math.max(yMin + 12, mechanismTop - 29);
   const baseline = (yMin + yMax) / 2;
   return { left, top, width, numerical, mechanismHeight, mechanismTop, yMin, yMax, baseline,
@@ -1280,9 +1281,12 @@ function drawEnergyEndpoints(step, panel) {
   line(x0, yMax, x1, yMax, C.dim);
   label(compact ? "Start" : "Reactants", x0, yMax + 13, C.muted, 11, "left");
   label(compact ? "End" : "Products", x1, yMax + 13, C.muted, 11, "right");
+  if (series.length > 1) {
+    label(wide ? "Reference reactions · molecule motion" : "Reference reactions", left + 18, top + 49, C.muted, 10);
+  }
   const points = [];
   for (const [i, { name, value, color, dash }] of series.entries()) {
-    const row = top + 34 + i * 15;
+    const row = top + 34 + (i ? (i + 1) * 15 : 0);
     ctx.setLineDash(dash);
     line(left + 18, row, left + 31, row, color, 2);
     ctx.setLineDash([]);
@@ -1313,8 +1317,8 @@ function drawMechanismProfile(profile, panel, progress) {
   const xAt = t => lerp(x0, x1, t);
   const yAt = (curve, t) => baseline - span * curveHeight(curve, t);
   if (numerical) line(left, top, left + width, top, C.grid);
-  label(width >= 220 ? "Mechanism profile" : "Mechanism", left + 17, top + 16, C.text, 13, "left", 650);
-  if (width >= 169) label("Qualitative", x1, top + 16, C.muted, 10, "right");
+  label(width >= 220 ? "Illustrative barriers" : "Barriers", left + 17, top + 16, C.text, 13, "left", 650);
+  if (width >= 169) label("Unitless", x1, top + 16, C.muted, 10, "right");
   const comparison = ui.compare.checked && profile.comparison;
   if (comparison) drawCurve(xAt, t => yAt(comparison, t), C.dim, 1.5, [2, 4]);
   drawCurve(xAt, t => yAt(profile.catalyzed, t), C.mechanism, 2.2);
@@ -1326,7 +1330,7 @@ function drawMechanismProfile(profile, panel, progress) {
   }
   dot(xAt(progress), yAt(profile.catalyzed, progress), 4.5, C.mechanism, C.paper);
   const footer = width >= 224 ? "Dotted · illustrative enzyme-free barrier" : "Dotted · comparison";
-  label(comparison ? footer : "Reaction progress",
+  label(comparison ? footer : "Forward reaction sequence",
     (x0 + x1) / 2, baseline + 12, C.muted, 10, "center");
 }
 
@@ -1404,6 +1408,17 @@ function arcCoordinate(from, to, arc, axis, t) {
   return lerp(lerp(a, b, t), lerp(b, c, t), t);
 }
 
+function sampleReactionBonds(before, after, ratio) {
+  const entries = new Map();
+  for (const [a, b, order] of before.bonds) entries.set(bondKey(a, b), [a, b, order, 0]);
+  for (const [a, b, order] of after.bonds) {
+    const key = bondKey(a, b);
+    if (!entries.has(key)) entries.set(key, [a, b, 0, order]);
+    else entries.get(key)[3] = order;
+  }
+  return [...entries.values()].map(([a, b, start, end]) => ({ a, b, start, end, order: lerp(start, end, ratio) }));
+}
+
 function sampleReactionScene(step, panel, progress) {
   const { left, width, baseline, atomScale: scale, proteinShift } = panel;
   const offset = left + width / 2 - panel.centerX * scale;
@@ -1425,14 +1440,7 @@ function sampleReactionScene(step, panel, progress) {
       protein: Boolean(step.protein && id.startsWith(step.protein.prefix)),
     });
   }
-  const entries = new Map();
-  for (const [a, b, order] of before.bonds) entries.set(bondKey(a, b), [a, b, order, 0]);
-  for (const [a, b, order] of after.bonds) {
-    const key = bondKey(a, b);
-    if (!entries.has(key)) entries.set(key, [a, b, 0, order]);
-    else entries.get(key)[3] = order;
-  }
-  const bonds = [...entries.values()].map(([a, b, start, end]) => ({ a, b, start, end, order: lerp(start, end, ratio) }));
+  const bonds = sampleReactionBonds(before, after, ratio);
   let labels = selected.labels;
   if (before.labels?.length === after.labels?.length) {
     labels = labels?.map(([x, y, text, group], i) => [
@@ -2785,6 +2793,16 @@ function carrierTone(id) {
   return ["atp", "gtp", "nadh", "nadph", "fadh2"].includes(id) ? "warm" : "cool";
 }
 
+function carrierSpecies(step, bonds, nucleotide) {
+  const prefix = step.coupling?.transfer?.prefix;
+  const movingAtom = nucleotide ? prefix && prefix + "P" : "hydride";
+  const carrierSite = nucleotide ? "ntbridge" : "nc4";
+  // Use the drawn bond order for both the molecule highlight and the carrier count.
+  const attached = bonds.some(({ a, b, order }) => order > .5 &&
+    (a === movingAtom && b === carrierSite || b === movingAtom && a === carrierSite));
+  return nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
+}
+
 function carrierHighlight(scene) {
   const energy = mapUI["highlight-carriers"].checked;
   if (!energy && !highlightedFamilies.size) return;
@@ -2792,17 +2810,12 @@ function carrierHighlight(scene) {
   if (!nucleotide && !scene.positions.has("nn1")) return;
   const prefix = nucleotide ? "nt" : "n";
   const members = new Set([...scene.positions.keys()].filter(id => id.startsWith(prefix)));
-  const transfer = scene.step.coupling?.transfer;
-  const incoming = nucleotide ? (transfer && transfer.prefix + "P") : "hydride";
-  // A dashed contact can connect the drawings without making the other substrate part of the carrier.
-  const attached = scene.bonds.some(({ a, b, order }) => order > .5 &&
-    (a === incoming && members.has(b) || b === incoming && members.has(a)));
-  if (attached) {
+  const id = carrierSpecies(scene.step, scene.bonds, nucleotide);
+  if (id === "atp") {
     for (const id of scene.positions.keys()) {
-      if (nucleotide ? id.startsWith(transfer.prefix) : id === incoming) members.add(id);
+      if (id.startsWith(scene.step.coupling.transfer.prefix)) members.add(id);
     }
-  }
-  const id = nucleotide ? (attached ? "atp" : "adp") : (attached ? "nadh" : "nad");
+  } else if (id === "nadh") members.add("hydride");
   if (!energy) return highlightedFamilies.has(mapData().metabolites[id]?.family) ? { members, ...familyHighlight } : undefined;
   const warm = carrierTone(id) === "warm";
   return { members, halo: warm ? "#cf685d6b" : "#8faed656", paper: warm ? "#e8c4ba" : "#cbd9e9" };
@@ -3127,8 +3140,8 @@ function createStationBadge(station, reaction, data) {
 
 function syncStationBadge(station, data) {
   if (!station.carrierBadges) return;
-  const completed = overview.time >= overview.timeline.reactions[station.index].completedAt;
-  const amounts = Object.entries(data.reactions[station.index].carriers[Number(completed)]);
+  const product = station.carrierProduct;
+  const amounts = Object.entries(data.reactions[station.index].carriers[Number(product)]);
   const showTotal = station.slots.length > 1 && (station.previewTotals || station.pinTotals);
   for (const [index, badge] of station.carrierBadges.entries()) {
     const amount = amounts[index];
@@ -3136,11 +3149,11 @@ function syncStationBadge(station, data) {
     if (!amount) continue;
     const [id, perTurn] = amount;
     const quantity = perTurn * (showTotal ? station.slots.length : 1);
-    const key = `${id}/${completed}/${quantity}`;
+    const key = `${id}/${product}/${quantity}`;
     if (badge.state === key) continue;
     badge.state = key;
     badge.name.textContent = data.metabolites[id].label;
-    badge.carrier.dataset.tone = completed ? carrierTone(id) : "pending";
+    badge.carrier.dataset.tone = product ? carrierTone(id) : "pending";
     badge.multiplier.hidden = quantity === 1;
     badge.multiplier.textContent = `×${quantity}`;
     badge.carrier.title = `${quantity} ${badge.name.textContent} ${showTotal ? "per glucose" : "per turnover"}`;
@@ -3266,9 +3279,9 @@ function drawCascade() {
       ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
       ctx.lineWidth = 1;
       ctx.stroke();
-      line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
-      line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
       if (mapUI["overview-energy"].open) {
+        line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
+        line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
         label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
         label(signed(station.netEnd), x + w - 5, station.netEndY - 9, C.muted, 10, "right", 650);
       }
@@ -3305,9 +3318,19 @@ function moveCamera(immediate) {
   scroller.scrollLeft = immediate ? target : lerp(scroller.scrollLeft, target, .2);
 }
 
+function carrierProductShown(step, reaction, progress) {
+  if (!reaction.carriers || progress <= 0) return false;
+  if (progress >= 1) return true;
+  const atoms = step.frames[0].atoms;
+  const nucleotide = Object.hasOwn(atoms, "ntpa");
+  if (!nucleotide && !Object.hasOwn(atoms, "nn1")) return false;
+  const bonds = sampleReactionBonds(...framePair(step.frames, progress));
+  return Object.hasOwn(reaction.carriers[1], carrierSpecies(step, bonds, nucleotide));
+}
+
 function syncOverview() {
   if (!overview.open || !overview.timeline || !overview.layout) return;
-  const { index, clip } = pathwayPosition();
+  const { index, progress, clip } = pathwayPosition();
   const data = mapData();
   const name = state.data.steps[index].enzyme;
   const stage = clip.moves ? `${clip.joins.length ? "Converging" : clip.splits.length ? "Splitting" : "Handoff"} · ${clip.moves.map(move => data.metabolites[move.metabolite].label)
@@ -3316,11 +3339,11 @@ function syncOverview() {
   const position = mapUI["overview-progress"];
   position.value = Math.round(overview.time / overview.timeline.duration * Number(position.max));
   position.setAttribute("aria-valuetext", stage);
-  const completed = overview.timeline.reactions.filter(reaction => overview.time >= reaction.completedAt).length;
-  const finished = data.reactions.slice(0, completed);
+  const changedHere = carrierProductShown(state.data.steps[index], data.reactions[index], progress);
+  const shownChanges = data.reactions.slice(0, index + Number(changedHere));
   for (const id of ["atp", "nadh"]) {
-    const used = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[0][id] ?? 0) * turns, 0);
-    const made = finished.reduce((sum, { carriers, turns }) => sum + (carriers?.[1][id] ?? 0) * turns, 0);
+    const used = shownChanges.reduce((sum, { carriers, turns }) => sum + (carriers?.[0][id] ?? 0) * turns, 0);
+    const made = shownChanges.reduce((sum, { carriers, turns }) => sum + (carriers?.[1][id] ?? 0) * turns, 0);
     updateCarrierTally(id, data.metabolites[id].label, made, used);
   }
   const stations = overview.layout.stations;
@@ -3335,6 +3358,7 @@ function syncOverview() {
       if (i === index) element.setAttribute("aria-current", "step");
       else element.removeAttribute("aria-current");
     }
+    stations[i].carrierProduct = i < index || i === index && changedHere;
     syncStationBadge(stations[i], data);
   }
   syncMultiplicityPulse(stations);
