@@ -338,29 +338,60 @@ function cutoutColor(hex) {
   return "rgb(" + channels.join(", ") + ")";
 }
 
-let grainTile;
-function cardstockTile() {
-  if (grainTile) return grainTile;
+const paperGrainLevels = { surface: .52, cut: 1.15, mat: 1.75 };
+const grainTiles = new Map();
+const paperPatterns = new Map();
+
+function cardstockTile(stock) {
+  if (grainTiles.has(stock)) return grainTiles.get(stock);
   const tile = document.createElement("canvas");
-  tile.width = tile.height = 64;
+  const size = tile.width = tile.height = 160;
+  const strength = paperGrainLevels[stock];
   const paint = tile.getContext("2d");
-  const pixels = paint.createImageData(tile.width, tile.height);
-  let random = 19477;
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    random = (Math.imul(1664525, random) + 1013904223) >>> 0;
-    const grain = random >>> 24;
-    const shade = grain < 128 ? 48 : 255;
-    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = shade;
-    pixels.data[i + 3] = Math.abs(grain - 128) / 12;
+  const pixels = paint.createImageData(size, size);
+  let seed = 19477;
+  function random() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  const cells = 10;
+  const pulp = Array.from({ length: cells * cells }, () => random() - .5);
+  const cell = (x, y) => pulp[(y % cells) * cells + x % cells];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = x * cells / size, v = y * cells / size;
+      const ix = Math.floor(u), iy = Math.floor(v);
+      const across = ease(u - ix), down = ease(v - iy);
+      const mottling = lerp(lerp(cell(ix, iy), cell(ix + 1, iy), across),
+        lerp(cell(ix, iy + 1), cell(ix + 1, iy + 1), across), down);
+      const grain = (random() - .5) * .62 + mottling * .48;
+      const i = (y * size + x) * 4;
+      const shade = grain < 0 ? 45 : 255;
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = shade;
+      pixels.data[i + 3] = Math.abs(grain) * 35 * strength;
+    }
   }
   paint.putImageData(pixels, 0, 0);
-  grainTile = tile;
+  paint.lineCap = "round";
+  for (let i = 0; i < 220; i += 1) {
+    const x = 5 + random() * (size - 10), y = 5 + random() * (size - 10);
+    const length = 1.2 + random() * 3.6;
+    const angle = random() * Math.PI;
+    paint.strokeStyle = random() < .65 ? "#413325" : "#fffcf0";
+    paint.globalAlpha = (.025 + random() * .038) * strength;
+    paint.lineWidth = .42 + random() * .26;
+    paint.beginPath();
+    paint.moveTo(x, y);
+    paint.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+    paint.stroke();
+  }
+  grainTiles.set(stock, tile);
   return tile;
 }
 
-let paperGrain;
-function cardstockGrain() {
-  return paperGrain ??= ctx.createPattern(cardstockTile(), "repeat");
+function cardstockGrain(stock = "cut") {
+  if (!paperPatterns.has(stock)) paperPatterns.set(stock, ctx.createPattern(cardstockTile(stock), "repeat"));
+  return paperPatterns.get(stock);
 }
 
 function drawLettering(text, x, y, room, size, color, scale) {

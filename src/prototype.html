@@ -8,21 +8,24 @@
 <style>
   :root {
     color-scheme: light;
-    --page: #f4f1eb;
-    --surface: #fffdfa;
-    --well: #fbf8f1;
-    --line: #e0dacf;
-    --card: #f5f0e6;
-    --cut-shadow: 1px 2px 2px #392e231c;
+    --page: #d5dbce;
+    --surface: #f3eee0;
+    --well: #fcf8ed;
+    --line: #d4cbb6;
+    --card: #efe6cf;
+    --card-hover: #e7dbc0;
+    --mint-paper: #d3dfc7;
+    --cut-shadow: 1px 2px 1px #493d2b1a, 2px 3px 4px #493d2b23;
+    --sheet-shadow: 2px 3px 2px #40382818, 4px 8px 13px #40382826;
     --text: #263831;
     --muted: #54645b;
-    --mint: #286653;
+    --mint: #245d4d;
     --gold: #885125;
     --blue: #365d84;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  body { margin: 0; background: var(--page) var(--grain-mat); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
   button, input, select { font: inherit; }
   a { color: var(--mint); }
   button { color: inherit; cursor: pointer; }
@@ -30,7 +33,8 @@
   main { height: 100dvh; min-height: 380px; display: grid; grid-template-rows: auto minmax(0,1fr); }
   h1,h2,h3,p { margin: 0; }
   .header { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 18px;
-    padding: 10px clamp(12px, 1.65vw, 28px); background: var(--surface); border-bottom: 1px solid var(--line); z-index: 2; }
+    padding: 10px clamp(12px, 1.65vw, 28px); background: var(--surface) var(--grain-surface);
+    border-bottom: 1px solid var(--line); box-shadow: var(--cut-shadow); z-index: 2; }
   .title-group,.status,.transport,.sources { display: flex; align-items: center; gap: 10px; }
   .title-group { justify-content: flex-end; }
   .reaction-heading { min-width: 0; }
@@ -41,10 +45,10 @@
   .reaction-nav .icon-button:disabled { opacity: .42; cursor: default; background: var(--surface); }
   .reaction-nav .icon-button { font-size: 19px; color: var(--mint); }
   .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
-  .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); font-size: 13px; font-weight: 650; }
-  .button:hover { border-color: var(--muted); }
+  .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 3px; background: var(--card) var(--grain-cut); font-size: 13px; font-weight: 650; }
+  .button:hover { border-color: #b6a98c; background-color: var(--card-hover); }
   .button:disabled { opacity: .47; cursor: default; }
-  .button.primary { min-width: 72px; background: var(--mint); border-color: var(--mint); color: white; }
+  .button.primary { min-width: 72px; background-color: var(--mint); border-color: var(--mint); color: #fffaf0; }
   .pathway-button { display: inline-flex; align-items: center; gap: 9px; color: var(--mint); }
   .pathway-button .short-icon { font-size: 16px; line-height: 1; }
   .message { margin-top: 10px; font-size: 13px; padding: 8px 10px; color: var(--gold); background: var(--well);
@@ -54,10 +58,10 @@
   .phase { min-width: 0; display: grid; align-content: start; }
   .step-list { display: grid; gap: 4px; }
   .step { display: grid; grid-template-columns: 25px minmax(0,1fr) 12px; gap: 4px 8px; align-items: center;
-    text-align: left; border-radius: 7px; border: 1px solid transparent; background: var(--surface);
+    text-align: left; border-radius: 3px; border: 1px solid var(--line); background: var(--well) var(--grain-surface);
     color: var(--muted); min-height: 39px; min-width: 0; padding: 6px 7px; }
-  .step:hover { background: #f8f4ea; color: var(--text); }
-  .step[aria-current="step"] { color: var(--mint); background: #e7f0e9; border-color: #7eab99; }
+  .step:hover { background-color: var(--card); color: var(--text); }
+  .step[aria-current="step"] { color: var(--mint); background-color: var(--mint-paper); border-color: #a0b399; }
   .step .tag { color: var(--text); font-weight: 620; font-size: 13px; overflow-wrap: anywhere; grid-column: 2; grid-row: 1; }
   .step .product { color: var(--muted); font-size: 11px; grid-column: 2; grid-row: 2; }
   .step .num { font: 11px ui-monospace, monospace; }
@@ -71,61 +75,68 @@
   .menu { position: relative; }
   .menu summary { list-style: none; cursor: pointer; }
   .menu summary::-webkit-details-marker { display: none; }
-  .icon-button { display: grid; width: 36px; height: 36px; place-items: center; background: var(--card);
-    border: 1px solid var(--line); border-radius: 4px; color: var(--mint); font-size: 19px; line-height: 1; }
-  .icon-button:hover { background: #e7f0e9; }
+  .icon-button { display: grid; width: 36px; height: 36px; place-items: center; background: var(--card) var(--grain-cut);
+    border: 1px solid var(--line); border-radius: 3px; color: var(--mint); font-size: 19px; line-height: 1; }
+  .icon-button:hover { background-color: var(--mint-paper); }
   .flyout { position: absolute; z-index: 4; inset: calc(100% + 8px) 0 auto auto; width: min(325px, calc(100vw - 36px));
-    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-    box-shadow: 0 10px 26px #3d352320; padding: 13px; font-size: 13px; }
+    background: var(--well) var(--grain-surface); border: 1px solid var(--line); border-radius: 3px 5px 4px 3px;
+    box-shadow: var(--sheet-shadow); padding: 13px; font-size: 13px; }
   .flyout h3 { font-size: 14px; margin-bottom: 7px; }
   .drawer { position: fixed; inset: 0 auto 0 0; width: min(342px, calc(100vw - 38px));
     height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 17px 18px 22px;
-    border: 0; border-right: 1px solid var(--line); background: var(--surface); color: var(--text);
-    box-shadow: 8px 0 30px #302c271a; }
-  .drawer.right { inset: 0 0 0 auto; border-right: 0; border-left: 1px solid var(--line); box-shadow: -8px 0 30px #302c271a; }
-  .drawer::backdrop { background: #322c291f; }
+    border: 0; border-right: 1px solid var(--line); background: #eee9d9 var(--grain-cut); color: var(--text);
+    box-shadow: 1px 3px 3px #41382333, 3px 8px 23px #41382338; }
+  .drawer.right { inset: 0 0 0 auto; border-right: 0; border-left: 1px solid var(--line); }
+  .drawer::backdrop { background: #333a2c29; }
   .drawer-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; margin-bottom: 16px; }
   .drawer-head h2 { font-size: 21px; line-height: 1.3; letter-spacing: -.025em; }
   .drawer-right-section { margin-top: 20px; }
-  .settings-section { min-width: 0; margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .settings-section { min-width: 0; margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: 4px;
+    background: var(--well) var(--grain-surface); box-shadow: var(--cut-shadow); }
   .settings-section legend { padding: 0 5px; color: var(--text); font-weight: 650; }
   .settings-section .select-options { margin-top: 0; }
   .settings-section .options { margin-top: 12px; }
   .options { display: grid; gap: 10px; }
   .options label { display: flex; align-items: center; gap: 8px; color: var(--text); }
   .select-options { display: grid; gap: 5px; margin-top: 18px; }
-  .select-options select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
-    background: var(--surface); color: var(--text); }
+  .select-options select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 3px;
+    background: var(--surface) var(--grain-surface); color: var(--text); }
   .select-options small { color: var(--muted); }
   .file-actions { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 11px; }
   input[type="checkbox"],input[type="range"] { accent-color: var(--mint); }
-  .viewport { position: relative; min-height: 0; background: var(--well); overflow: hidden; }
+  .viewport { position: relative; min-height: 0; margin: clamp(8px, 1.15vw, 20px); border: 1px solid var(--line); border-radius: 3px;
+    background: var(--well) var(--grain-surface); overflow: hidden; box-shadow: var(--sheet-shadow); }
   canvas { position: absolute; display: block; inset: 0; width: 100%; height: 100%; }
   .atom-tooltip { position: absolute; z-index: 2; pointer-events: none; padding: 5px 8px;
-    border-radius: 6px; border: 1px solid var(--line); background: var(--surface);
-    color: var(--text); font-size: 12px; box-shadow: 0 4px 12px #3d352315; }
+    border-radius: 3px; border: 1px solid var(--line); background: var(--well) var(--grain-surface);
+    color: var(--text); font-size: 12px; box-shadow: var(--sheet-shadow); }
   .control-area { display: flex; align-items: center; gap: 16px; min-height: 54px;
-    padding: 7px clamp(12px, 1.65vw, 28px); background: var(--surface); border-top: 1px solid var(--line); }
+    padding: 7px clamp(12px, 1.65vw, 28px); background: var(--surface) var(--grain-surface); border-top: 1px solid var(--line); }
   .transport { flex: 1; min-width: 0; flex-wrap: nowrap; }
-  .timeline { --thumb-size: 14px; --track-fill: 0%; flex: 1; min-width: 45px; }
-  .timeline input[type="range"] {
+  .timeline { flex: 1; min-width: 45px; }
+  .timeline, .overview-timeline { --thumb-size: 16px; --track-fill: 0%; }
+  :is(.timeline, .overview-timeline) input[type="range"] {
     appearance: none; display: block; width: 100%; height: 21px; margin: 0;
     background: transparent; cursor: pointer;
   }
-  .timeline input::-webkit-slider-runnable-track {
-    height: 5px; border-radius: 5px;
-    background: linear-gradient(to right, var(--mint) var(--track-fill), var(--line) var(--track-fill));
+  :is(.timeline, .overview-timeline) input::-webkit-slider-runnable-track {
+    height: 5px; border-radius: 3px;
+    background: var(--grain-surface), linear-gradient(to right, #628575 var(--track-fill), #d9cfb6 var(--track-fill));
+    box-shadow: inset 0 1px 1px #483c2524;
   }
-  .timeline input::-moz-range-track {
-    height: 5px; border-radius: 5px;
-    background: linear-gradient(to right, var(--mint) var(--track-fill), var(--line) var(--track-fill));
+  :is(.timeline, .overview-timeline) input::-moz-range-track {
+    height: 5px; border-radius: 3px;
+    background: var(--grain-surface), linear-gradient(to right, #628575 var(--track-fill), #d9cfb6 var(--track-fill));
+    box-shadow: inset 0 1px 1px #483c2524;
   }
-  .timeline input::-webkit-slider-thumb {
-    appearance: none; width: var(--thumb-size); height: var(--thumb-size); margin-top: -4.5px;
-    border: 0; border-radius: 50%; background: var(--mint);
+  :is(.timeline, .overview-timeline) input::-webkit-slider-thumb {
+    appearance: none; width: var(--thumb-size); height: var(--thumb-size); margin-top: calc((5px - var(--thumb-size)) / 2);
+    border: 0; border-radius: 46% 37% 43% 43% / 48% 44% 37% 45%;
+    background: var(--mint) var(--grain-cut); box-shadow: 1px 2px 2px #392e2370;
   }
-  .timeline input::-moz-range-thumb {
-    width: var(--thumb-size); height: var(--thumb-size); border: 0; border-radius: 50%; background: var(--mint);
+  :is(.timeline, .overview-timeline) input::-moz-range-thumb {
+    width: var(--thumb-size); height: var(--thumb-size); border: 0; border-radius: 46% 37% 43% 43% / 48% 44% 37% 45%;
+    background: var(--mint) var(--grain-cut); box-shadow: 1px 2px 2px #392e2370;
   }
   .keyframes { position: relative; height: 13px; margin-inline: calc(var(--thumb-size) / 2); }
   .keyframe-marker { position: absolute; top: 0; width: 20px; height: 13px; transform: translateX(-50%);
@@ -171,14 +182,28 @@
     .step-menu .flyout { inset: auto auto calc(100% + 8px) 0; }
   }
 /* OVERVIEW STYLE */
-  .button, .icon-button, .step[aria-current], .overview-station button[aria-current],
-  .station-count, .carrier-badge, .carrier-count, .overview-total {
-    background-image: var(--paper-grain);
-  }
-  .button, .icon-button, .step[aria-current], .overview-station button[aria-current] {
+  .button, .icon-button, .step, .overview-station button {
     box-shadow: var(--cut-shadow);
   }
   .button:active:not(:disabled), .icon-button:active:not(:disabled) { box-shadow: 0 1px 1px #392e2317; }
+  .button.paper-cut, .icon-button.paper-cut, .reaction-nav .paper-cut:disabled {
+    position: relative; isolation: isolate; border-color: transparent; background: transparent;
+    box-shadow: none; filter: drop-shadow(1px 2px 1px #4338234d);
+    --cut-face: #e1e5d0; --cut-edge: #b1b99e; --cut-fold: #f4f2db; --cut-crease: #aeb69e;
+    --cut-shape: polygon(2% 6%, 22% 2%, 84% 1%, 99% 13%, 98% 88%, 90% 97%, 39% 100%, 3% 94%, 0 64%);
+  }
+  .button.primary.paper-cut {
+    --cut-face: #286752; --cut-edge: #204a3b; --cut-fold: #498269; --cut-crease: #1d493b;
+    --cut-shape: polygon(2px 4px, 15% 1px, 67% 0, calc(100% - 8px) 1px, 100% 8px, calc(100% - 1px) 92%, 83% 100%, 3px calc(100% - 1px), 0 55%);
+  }
+  .paper-cut::before, .paper-cut::after {
+    content: ""; position: absolute; inset: -1px; z-index: -1; clip-path: var(--cut-shape); pointer-events: none;
+  }
+  .paper-cut::before { background-color: var(--cut-edge); transform: translate(.6px, 1.5px); }
+  .paper-cut::after { background: var(--grain-cut), linear-gradient(225deg, var(--cut-fold) 0 7px,
+    var(--cut-crease) 7px 8px, transparent 8px), var(--cut-face); }
+  .paper-cut:hover:not(:disabled)::after { filter: brightness(1.07); }
+  .paper-cut:active:not(:disabled)::after { transform: translate(.4px, 1px); }
 </style>
 </head>
 <body>
@@ -190,8 +215,8 @@
       <div class="reaction-title">
         <h1 id="enzyme"></h1>
         <div class="reaction-nav" id="reaction-nav" role="group" aria-label="Pathway navigation">
-          <button class="icon-button" id="previous-reaction" type="button" aria-label="Previous reaction">‹</button>
-          <button class="icon-button" id="next-reaction" type="button" aria-label="Next reaction">›</button>
+          <button class="icon-button paper-cut" id="previous-reaction" type="button" aria-label="Previous reaction">‹</button>
+          <button class="icon-button paper-cut" id="next-reaction" type="button" aria-label="Next reaction">›</button>
         </div>
       </div>
       <p class="equation" id="equation"></p>
@@ -200,7 +225,7 @@
     <div class="title-group">
       <div class="delta" id="delta" title="Biochemical standard-state reaction Gibbs energy"></div>
       <button class="button overview-toggle" id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Overview</button>
-      <button class="icon-button" id="settings-open" type="button" aria-label="Display settings" title="Display settings"
+      <button class="icon-button paper-cut" id="settings-open" type="button" aria-label="Display settings" title="Display settings"
         aria-controls="settings" aria-expanded="false">⚙</button>
     </div>
   </header>
@@ -231,13 +256,14 @@
     </div>
     <div class="overview-scroll" id="overview-scroll" tabindex="0" role="region" aria-label="Scrollable glycolysis animation">
       <div class="overview-track" id="overview-track">
+        <div class="overview-sheets" id="overview-sheets" aria-hidden="true"></div>
         <canvas class="overview-canvas" id="overview-canvas" role="img" aria-label="Glucose and its products moving between ten enzymes"></canvas>
         <div id="overview-stations"></div>
       </div>
       <div class="atom-tooltip overview-tooltip" id="overview-tooltip" aria-hidden="true" hidden></div>
     </div>
     <div class="overview-transport">
-      <button class="button primary" id="overview-play" type="button">Play pathway</button>
+      <button class="button primary paper-cut" id="overview-play" type="button">Play pathway</button>
       <button class="button" id="overview-restart" type="button" title="Return to glucose">Restart</button>
       <div class="overview-timeline">
         <input type="range" id="overview-progress" min="0" max="10000" value="0" aria-label="Whole pathway progress">
@@ -256,7 +282,7 @@
     <div class="control-area">
       <div class="transport" id="transport">
         <button class="button" id="prev" type="button" aria-label="Previous keyframe" title="Previous keyframe">‹ Step</button>
-        <button class="button primary" id="play" type="button">Play</button>
+        <button class="button primary paper-cut" id="play" type="button">Play</button>
         <button class="button" id="next" type="button" aria-label="Next keyframe" title="Next keyframe">Step ›</button>
         <div id="timeline" class="timeline">
           <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Reaction progress">
@@ -1293,17 +1319,20 @@ function drawProtein(protein, anchor, panel, scale, showLabel) {
   const reach = seam - top;
   const inset = Math.min(10 * scale, reach * .4);
   const rounding = Math.min(scale, reach * .2);
-  ctx.beginPath();
-  ctx.moveTo(near, top);
-  ctx.bezierCurveTo(near + spread * .15, top + reach * .62, x - neck * 2.4, top + reach * .28,
+  const edge = new Path2D();
+  edge.moveTo(near, top);
+  edge.bezierCurveTo(near + spread * .15, top + reach * .62, x - neck * 2.4, top + reach * .28,
     x - neck, seam - inset);
-  ctx.quadraticCurveTo(x - neck * .55, seam + 4 * rounding, x, seam);
-  ctx.bezierCurveTo(x + neck * .78, seam + 3 * rounding, x + neck * .78, top + reach * .48,
+  edge.quadraticCurveTo(x - neck * .55, seam + 4 * rounding, x, seam);
+  edge.bezierCurveTo(x + neck * .78, seam + 3 * rounding, x + neck * .78, top + reach * .48,
     x + spread * .5, top + reach * .33);
-  ctx.quadraticCurveTo(far - spread * .12, top + reach * .26, far, top);
-  ctx.closePath();
-  ctx.fillStyle = "#e1dfda";
-  ctx.fill();
+  edge.quadraticCurveTo(far - spread * .12, top + reach * .26, far, top);
+  paintCardstock(edge, "#bfc2ae", scale);
+  ctx.save();
+  ctx.strokeStyle = "#8a8d7550";
+  ctx.lineWidth = .75;
+  ctx.stroke(edge);
+  ctx.restore();
   line(x, seam - 1, x, y, "#8a8984", Math.max(1.4, 2.5 * scale));
   if (showLabel) label(protein.label, x + 11 * scale, y - 8 * scale, C.muted, Math.max(10, 10.5 * scale), "left", 600);
 }
@@ -1445,6 +1474,11 @@ function draw() {
   if (step.frames) drawScene(step, scene);
   if (graph) {
     if (both) {
+      const plotHeight = height - plot.top;
+      ctx.fillStyle = "#f7f2e6";
+      ctx.fillRect(plot.left, plot.top, plot.width, plotHeight);
+      ctx.fillStyle = cardstockGrain("surface");
+      ctx.fillRect(plot.left, plot.top, plot.width, plotHeight);
       if (stacked) line(0, plot.top, width, plot.top, C.grid);
       else line(plot.left, 0, plot.left, height, C.grid);
     }
@@ -1687,7 +1721,9 @@ document.addEventListener("keydown", event => {
 });
 /* CASCADE SCENE */
 /* OVERVIEW SCRIPT */
-document.documentElement.style.setProperty("--paper-grain", `url(${cardstockTile().toDataURL()})`);
+for (const stock of Object.keys(paperGrainLevels)) {
+  document.documentElement.style.setProperty(`--grain-${stock}`, `url(${cardstockTile(stock).toDataURL()})`);
+}
 new ResizeObserver(draw).observe(ui.canvas.parentElement);
 validate(builtIn);
 replacePathway(builtIn);

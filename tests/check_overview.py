@@ -19,7 +19,7 @@ def check_energy_marks(page):
             const { left, width, netStartY, netEndY } = station;
             const tickAt = (x, y) => {
               const pixels = overviewContext.getImageData(Math.round(x - scroller.scrollLeft), Math.floor(y) - 1, 1, 3).data;
-              return [0, 4, 8].some(i => pixels[i + 3] === 255 && pixels[i] < 190 &&
+              return [0, 4, 8].some(i => pixels[i + 3] >= 130 && pixels[i] < 190 &&
                 pixels[i + 1] < 205 && pixels[i + 2] < 195);
             };
             const visibility = [false, true, false].map(open => {

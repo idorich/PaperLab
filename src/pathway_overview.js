@@ -6,7 +6,7 @@ const mapUI = Object.fromEntries([
   "overview", "overview-title", "overview-toggle", "overview-play", "overview-restart",
   "overview-atp", "overview-nadh", "overview-atp-breakdown", "overview-nadh-breakdown",
   "overview-energy", "overview-energy-values", "overview-source", "overview-options",
-  "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations",
+  "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations", "overview-sheets",
   "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
   "trace-note", "clear-trace", "highlight-carriers", "highlight-families",
 ].map(id => [id, byId(id)]));
@@ -271,9 +271,15 @@ function layoutOverview() {
   });
   mapUI["overview-track"].style.width = left + "px";
   mapUI["overview-track"].style.setProperty("--overview-screen", width + "px");
+  mapUI["overview-sheets"].replaceChildren(...stations.map(station => {
+    const sheet = node("div", undefined, "overview-sheet");
+    sheet.style.cssText = `left:${station.left}px;top:${station.top}px;width:${station.width}px;height:${station.height}px`;
+    station.sheet = sheet;
+    return sheet;
+  }));
   mapUI["overview-stations"].replaceChildren(...stations.map((station, index) => {
     const bar = node("div", undefined, "overview-station");
-    bar.style.cssText = `left:${station.left + 5}px;top:${station.top + 5}px;width:${station.width - 10}px`;
+    bar.style.cssText = `left:${station.left + 5}px;top:${station.top - 4}px;width:${station.width - 10}px`;
     const button = node("button", `${index + 1}. ${station.step.enzyme}`);
     button.type = "button";
     station.headerButton = button;
@@ -307,7 +313,7 @@ function drawCascade() {
   }
   const left = scroller.scrollLeft;
   const right = left + width;
-  const { index, clip } = pathwayPosition();
+  const { clip } = pathwayPosition();
   const previousContext = ctx;
   const previousHits = atomHitAreas;
   ctx = overviewContext;
@@ -317,15 +323,8 @@ function drawCascade() {
   try {
     for (const station of stations) {
       if (station.left > right || station.left + station.width < left) continue;
-      const { left: x, top, width: w, height: h } = station;
-      ctx.beginPath();
-      ctx.roundRect(x, top, w, h, 9);
-      ctx.fillStyle = C.paper;
-      ctx.fill();
-      ctx.strokeStyle = station.index === index ? "#a8bcb0" : "#dfd9cb";
-      ctx.lineWidth = 1;
-      ctx.stroke();
       if (mapUI["overview-energy"].open) {
+        const { left: x, width: w } = station;
         line(x + 1, station.netStartY, x + 14, station.netStartY, "#758a7d", 1.4);
         line(x + w - 14, station.netEndY, x + w - 1, station.netEndY, "#758a7d", 1.4);
         label(signed(station.netStart), x + 5, station.netStartY - 9, C.muted, 10, "left", 650);
@@ -383,7 +382,9 @@ function syncOverview() {
     .filter((label, i, labels) => labels.indexOf(label) === i).join(" + ")}` : `${index + 1}. ${name}`;
   if (mapUI["overview-stage"].textContent !== stage) mapUI["overview-stage"].textContent = stage;
   const position = mapUI["overview-progress"];
-  position.value = Math.round(overview.time / overview.timeline.duration * Number(position.max));
+  const progressFraction = overview.time / overview.timeline.duration;
+  position.value = Math.round(progressFraction * Number(position.max));
+  position.style.setProperty("--track-fill", `${progressFraction * 100}%`);
   position.setAttribute("aria-valuetext", stage);
   const changedHere = carrierProductShown(state.data.steps[index], data.reactions[index], progress);
   const shownChanges = data.reactions.slice(0, index + Number(changedHere));
@@ -400,6 +401,7 @@ function syncOverview() {
   }
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
     const button = stations[i].headerButton;
+    stations[i].sheet.toggleAttribute("data-active", i === index);
     for (const element of [marker, button]) {
       if (i === index) element.setAttribute("aria-current", "step");
       else element.removeAttribute("aria-current");
@@ -424,7 +426,7 @@ function updateCarrierTally(id, name, made, used) {
   element.textContent = value;
   if (changed) {
     element.getAnimations().forEach(animation => animation.cancel());
-    element.animate([{ backgroundColor: "#efc194" }, { backgroundColor: "#f1ece1" }],
+    element.animate([{ backgroundColor: "#efc194" }, { backgroundColor: "var(--card)" }],
       { duration: prefersReducedMotion() ? 220 : 850, easing: "ease-out" });
   }
 }
@@ -441,7 +443,7 @@ function syncMultiplicityPulse(stations) {
       const badge = stations[index].countBadge;
       if (!badge) continue;
       const frames = prefersReducedMotion()
-        ? [{ backgroundColor: "#e1edbf" }, { backgroundColor: "#bcd7ab" }]
+        ? [{ backgroundColor: "#e1edbf" }, { backgroundColor: "#b7d1a5" }]
         : [{ transform: "scale(1)" }, { transform: "scale(1.23) rotate(-11deg)" },
           { transform: "scale(1.13) rotate(9deg)" }, { transform: "scale(1.04) rotate(-5deg)" }, { transform: "scale(1) rotate(0deg)" }];
       badge.animate(frames, { duration: 780, easing: "ease-in-out" });
