@@ -338,7 +338,7 @@ function cutoutColor(hex) {
   return "rgb(" + channels.join(", ") + ")";
 }
 
-const paperGrainLevels = { surface: .52, cut: 1.15, mat: 1.75 };
+const paperGrainLevels = { surface: .52, cut: 1.15 };
 const grainTiles = new Map();
 const paperPatterns = new Map();
 

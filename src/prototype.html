@@ -8,10 +8,10 @@
 <style>
   :root {
     color-scheme: light;
-    --page: #d5dbce;
+    --page: #f0e8d7;
+    --backing-paper: linear-gradient(#e8e2d699, #e8e2d699), /* IVORY PAPER */ 0 0 / 940px 940px repeat var(--page);
     --surface: #f3eee0;
     --well: #fcf8ed;
-    --line: #d4cbb6;
     --card: #efe6cf;
     --card-hover: #e7dbc0;
     --mint-paper: #d3dfc7;
@@ -25,7 +25,7 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--page) var(--grain-mat); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  body { margin: 0; background-color: var(--page); background: var(--backing-paper); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
   button, input, select { font: inherit; }
   a { color: var(--mint); }
   button { color: inherit; cursor: pointer; }
@@ -34,7 +34,7 @@
   h1,h2,h3,p { margin: 0; }
   .header { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 18px;
     padding: 10px clamp(12px, 1.65vw, 28px); background: var(--surface) var(--grain-surface);
-    border-bottom: 1px solid var(--line); box-shadow: var(--cut-shadow); z-index: 2; }
+    box-shadow: var(--cut-shadow); z-index: 2; }
   .title-group,.status,.transport,.sources { display: flex; align-items: center; gap: 10px; }
   .title-group { justify-content: flex-end; }
   .reaction-heading { min-width: 0; }
@@ -45,23 +45,23 @@
   .reaction-nav .icon-button:disabled { opacity: .42; cursor: default; background: var(--surface); }
   .reaction-nav .icon-button { font-size: 19px; color: var(--mint); }
   .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
-  .button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 3px; background: var(--card) var(--grain-cut); font-size: 13px; font-weight: 650; }
-  .button:hover { border-color: #b6a98c; background-color: var(--card-hover); }
+  .button { padding: 9px 14px; border: 0; border-radius: 3px; background: var(--card) var(--grain-cut); font-size: 13px; font-weight: 650; }
+  .button:hover { background-color: var(--card-hover); }
   .button:disabled { opacity: .47; cursor: default; }
-  .button.primary { min-width: 72px; background-color: var(--mint); border-color: var(--mint); color: #fffaf0; }
+  .button.primary { min-width: 72px; background-color: var(--mint); color: #fffaf0; }
   .pathway-button { display: inline-flex; align-items: center; gap: 9px; color: var(--mint); }
   .pathway-button .short-icon { font-size: 16px; line-height: 1; }
   .message { margin-top: 10px; font-size: 13px; padding: 8px 10px; color: var(--gold); background: var(--well);
-    border: 1px solid var(--line); border-radius: 8px; }
+    border-radius: 4px; box-shadow: var(--cut-shadow); }
   .pathway { margin: 22px 0 16px; display: grid; gap: 17px; }
   .phase-label { color: var(--muted); font-size: 12px; margin-bottom: 6px; display: block; }
   .phase { min-width: 0; display: grid; align-content: start; }
   .step-list { display: grid; gap: 4px; }
   .step { display: grid; grid-template-columns: 25px minmax(0,1fr) 12px; gap: 4px 8px; align-items: center;
-    text-align: left; border-radius: 3px; border: 1px solid var(--line); background: var(--well) var(--grain-surface);
+    text-align: left; border-radius: 3px; border: 0; background: var(--well) var(--grain-surface);
     color: var(--muted); min-height: 39px; min-width: 0; padding: 6px 7px; }
   .step:hover { background-color: var(--card); color: var(--text); }
-  .step[aria-current="step"] { color: var(--mint); background-color: var(--mint-paper); border-color: #a0b399; }
+  .step[aria-current="step"] { color: var(--mint); background-color: var(--mint-paper); }
   .step .tag { color: var(--text); font-weight: 620; font-size: 13px; overflow-wrap: anywhere; grid-column: 2; grid-row: 1; }
   .step .product { color: var(--muted); font-size: 11px; grid-column: 2; grid-row: 2; }
   .step .num { font: 11px ui-monospace, monospace; }
@@ -76,22 +76,22 @@
   .menu summary { list-style: none; cursor: pointer; }
   .menu summary::-webkit-details-marker { display: none; }
   .icon-button { display: grid; width: 36px; height: 36px; place-items: center; background: var(--card) var(--grain-cut);
-    border: 1px solid var(--line); border-radius: 3px; color: var(--mint); font-size: 19px; line-height: 1; }
+    border: 0; border-radius: 3px; color: var(--mint); font-size: 19px; line-height: 1; }
   .icon-button:hover { background-color: var(--mint-paper); }
   .flyout { position: absolute; z-index: 4; inset: calc(100% + 8px) 0 auto auto; width: min(325px, calc(100vw - 36px));
-    background: var(--well) var(--grain-surface); border: 1px solid var(--line); border-radius: 3px 5px 4px 3px;
+    background: var(--well) var(--grain-surface); border-radius: 3px 5px 4px 3px;
     box-shadow: var(--sheet-shadow); padding: 13px; font-size: 13px; }
   .flyout h3 { font-size: 14px; margin-bottom: 7px; }
   .drawer { position: fixed; inset: 0 auto 0 0; width: min(342px, calc(100vw - 38px));
     height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 17px 18px 22px;
-    border: 0; border-right: 1px solid var(--line); background: #eee9d9 var(--grain-cut); color: var(--text);
+    border: 0; background: #eee9d9 var(--grain-cut); color: var(--text);
     box-shadow: 1px 3px 3px #41382333, 3px 8px 23px #41382338; }
-  .drawer.right { inset: 0 0 0 auto; border-right: 0; border-left: 1px solid var(--line); }
+  .drawer.right { inset: 0 0 0 auto; }
   .drawer::backdrop { background: #333a2c29; }
   .drawer-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; margin-bottom: 16px; }
   .drawer-head h2 { font-size: 21px; line-height: 1.3; letter-spacing: -.025em; }
   .drawer-right-section { margin-top: 20px; }
-  .settings-section { min-width: 0; margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); border-radius: 4px;
+  .settings-section { min-width: 0; margin: 0 0 16px; padding: 12px; border: 0; border-radius: 4px;
     background: var(--well) var(--grain-surface); box-shadow: var(--cut-shadow); }
   .settings-section legend { padding: 0 5px; color: var(--text); font-weight: 650; }
   .settings-section .select-options { margin-top: 0; }
@@ -99,19 +99,30 @@
   .options { display: grid; gap: 10px; }
   .options label { display: flex; align-items: center; gap: 8px; color: var(--text); }
   .select-options { display: grid; gap: 5px; margin-top: 18px; }
-  .select-options select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 3px;
-    background: var(--surface) var(--grain-surface); color: var(--text); }
+  .select-options select { width: 100%; padding: 8px 10px; border: 0; border-radius: 3px;
+    background: var(--surface) var(--grain-surface); color: var(--text); box-shadow: var(--cut-shadow); }
   .select-options small { color: var(--muted); }
-  .file-actions { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 11px; }
-  input[type="checkbox"],input[type="range"] { accent-color: var(--mint); }
-  .viewport { position: relative; min-height: 0; margin: clamp(8px, 1.15vw, 20px); border: 1px solid var(--line); border-radius: 3px;
+  .file-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; padding-top: 11px; }
+  input[type="range"] { accent-color: var(--mint); }
+  .options input[type="checkbox"] { appearance: none; display: grid; place-items: center; flex: 0 0 14px;
+    width: 14px; height: 14px; margin: 0 2px; border-radius: 2px;
+    background: var(--card) var(--grain-cut); box-shadow: var(--cut-shadow); cursor: pointer; }
+  .options input[type="checkbox"]:checked { background-color: var(--mint); }
+  .options input[type="checkbox"]:checked::before {
+    content: ""; width: 4px; height: 7px; margin-top: -1px; border: solid #fffaf0;
+    border-width: 0 1.5px 1.5px 0; transform: rotate(43deg); }
+  @media (forced-colors: active) {
+    .options input[type="checkbox"] { appearance: auto; }
+    .options input[type="checkbox"]:checked::before { content: none; }
+  }
+  .viewport { position: relative; min-height: 0; margin: clamp(8px, 1.15vw, 20px); border-radius: 3px;
     background: var(--well) var(--grain-surface); overflow: hidden; box-shadow: var(--sheet-shadow); }
   canvas { position: absolute; display: block; inset: 0; width: 100%; height: 100%; }
   .atom-tooltip { position: absolute; z-index: 2; pointer-events: none; padding: 5px 8px;
-    border-radius: 3px; border: 1px solid var(--line); background: var(--well) var(--grain-surface);
+    border-radius: 3px; background: var(--well) var(--grain-surface);
     color: var(--text); font-size: 12px; box-shadow: var(--sheet-shadow); }
   .control-area { display: flex; align-items: center; gap: 16px; min-height: 54px;
-    padding: 7px clamp(12px, 1.65vw, 28px); background: var(--surface) var(--grain-surface); border-top: 1px solid var(--line); }
+    padding: 7px clamp(12px, 1.65vw, 28px); background: var(--surface) var(--grain-surface); }
   .transport { flex: 1; min-width: 0; flex-wrap: nowrap; }
   .timeline { flex: 1; min-width: 45px; }
   .timeline, .overview-timeline { --thumb-size: 16px; --track-fill: 0%; }
@@ -187,13 +198,13 @@
   }
   .button:active:not(:disabled), .icon-button:active:not(:disabled) { box-shadow: 0 1px 1px #392e2317; }
   .button.paper-cut, .icon-button.paper-cut, .reaction-nav .paper-cut:disabled {
-    position: relative; isolation: isolate; border-color: transparent; background: transparent;
+    position: relative; isolation: isolate; background: transparent;
     box-shadow: none; filter: drop-shadow(1px 2px 1px #4338234d);
-    --cut-face: #e1e5d0; --cut-edge: #b1b99e; --cut-fold: #f4f2db; --cut-crease: #aeb69e;
+    --cut-face: #e1e5d0; --cut-edge: #b1b99e; --cut-fold: #f4f2db;
     --cut-shape: polygon(2% 6%, 22% 2%, 84% 1%, 99% 13%, 98% 88%, 90% 97%, 39% 100%, 3% 94%, 0 64%);
   }
   .button.primary.paper-cut {
-    --cut-face: #286752; --cut-edge: #204a3b; --cut-fold: #498269; --cut-crease: #1d493b;
+    --cut-face: #286752; --cut-edge: #204a3b; --cut-fold: #498269;
     --cut-shape: polygon(2px 4px, 15% 1px, 67% 0, calc(100% - 8px) 1px, 100% 8px, calc(100% - 1px) 92%, 83% 100%, 3px calc(100% - 1px), 0 55%);
   }
   .paper-cut::before, .paper-cut::after {
@@ -201,7 +212,7 @@
   }
   .paper-cut::before { background-color: var(--cut-edge); transform: translate(.6px, 1.5px); }
   .paper-cut::after { background: var(--grain-cut), linear-gradient(225deg, var(--cut-fold) 0 7px,
-    var(--cut-crease) 7px 8px, transparent 8px), var(--cut-face); }
+    transparent 7px), var(--cut-face); }
   .paper-cut:hover:not(:disabled)::after { filter: brightness(1.07); }
   .paper-cut:active:not(:disabled)::after { transform: translate(.4px, 1px); }
 </style>
@@ -1328,11 +1339,6 @@ function drawProtein(protein, anchor, panel, scale, showLabel) {
     x + spread * .5, top + reach * .33);
   edge.quadraticCurveTo(far - spread * .12, top + reach * .26, far, top);
   paintCardstock(edge, "#bfc2ae", scale);
-  ctx.save();
-  ctx.strokeStyle = "#8a8d7550";
-  ctx.lineWidth = .75;
-  ctx.stroke(edge);
-  ctx.restore();
   line(x, seam - 1, x, y, "#8a8984", Math.max(1.4, 2.5 * scale));
   if (showLabel) label(protein.label, x + 11 * scale, y - 8 * scale, C.muted, Math.max(10, 10.5 * scale), "left", 600);
 }
@@ -1479,8 +1485,13 @@ function draw() {
       ctx.fillRect(plot.left, plot.top, plot.width, plotHeight);
       ctx.fillStyle = cardstockGrain("surface");
       ctx.fillRect(plot.left, plot.top, plot.width, plotHeight);
-      if (stacked) line(0, plot.top, width, plot.top, C.grid);
-      else line(plot.left, 0, plot.left, height, C.grid);
+      const depth = 7;
+      const shadow = stacked ? ctx.createLinearGradient(0, plot.top, 0, plot.top + depth)
+        : ctx.createLinearGradient(plot.left, 0, plot.left + depth, 0);
+      shadow.addColorStop(0, "#574a3024");
+      shadow.addColorStop(1, "#574a3000");
+      ctx.fillStyle = shadow;
+      ctx.fillRect(plot.left, plot.top, stacked ? plot.width : depth, stacked ? depth : plotHeight);
     }
     if (plot.numerical) drawEnergyEndpoints(step, plot);
     if (step.profile) drawMechanismProfile(step.profile, plot, state.progress);

@@ -1,4 +1,5 @@
 from argparse import ArgumentParser
+from base64 import b64encode
 import json
 from pathlib import Path
 
@@ -477,10 +478,12 @@ renderers = (ROOT / "molecule_renderers.js").read_text(encoding="utf-8")
 overview_script = (ROOT / "pathway_overview.js").read_text(encoding="utf-8")
 overview_style = (ROOT / "pathway_overview.css").read_text(encoding="utf-8")
 cascade_scene = (ROOT / "cascade_scene.js").read_text(encoding="utf-8")
+paper = b64encode((ROOT / "assets" / "ivory-paper.webp").read_bytes()).decode("ascii")
 inlined = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 explorer = template.replace("<!-- DATA -->", inlined).replace("/* MOLECULE RENDERERS */", renderers)
 explorer = explorer.replace("/* OVERVIEW SCRIPT */", overview_script).replace("/* OVERVIEW STYLE */", overview_style)
 explorer = explorer.replace("/* CASCADE SCENE */", cascade_scene)
+explorer = explorer.replace("/* IVORY PAPER */", f'url("data:image/webp;base64,{paper}")')
 parser = ArgumentParser(description="Build the self-contained PaperLab site.")
 parser.add_argument("--preview", type=Path, help="Also write a copy at this local preview path.")
 args = parser.parse_args()
