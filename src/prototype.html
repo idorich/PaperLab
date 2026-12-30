@@ -59,18 +59,18 @@
   .message { margin-top: 10px; font-size: 13px; padding: 8px 10px; color: var(--gold); background: var(--well);
     border-radius: 4px; box-shadow: var(--cut-shadow); }
   .pathway { margin: 22px 0 16px; display: grid; gap: 17px; user-select: none; }
-  .phase-label { display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    list-style: none; cursor: pointer; color: var(--mint); }
-  .phase-label::-webkit-details-marker { display: none; }
-  .phase-label::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  .disclosure-tab { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    list-style: none; cursor: pointer; color: var(--mint); user-select: none; -webkit-tap-highlight-color: transparent; }
+  .disclosure-tab::-webkit-details-marker { display: none; }
+  .disclosure-tab::after { content: ""; flex: none; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
     transform: rotate(-45deg); margin-inline-end: 2px; }
-  .phase[open] > .phase-label::after { transform: translateY(-2px) rotate(45deg); }
+  details[open] > .disclosure-tab::after { transform: translateY(-2px) rotate(45deg); }
   .phase { min-width: 0; }
   .phase .step-list { margin: 7px 0 0; padding-inline-start: 12px; }
   .step-list { display: grid; gap: 4px; }
   .step { display: grid; grid-template-columns: 25px minmax(0,1fr); gap: 4px 8px; align-items: center;
     text-align: left; border-radius: 3px; border: 0; background: var(--well) var(--grain-surface);
-    color: var(--muted); min-height: 39px; min-width: 0; padding: 6px 7px; }
+    color: var(--muted); min-height: 39px; min-width: 0; padding: 6px 7px; -webkit-tap-highlight-color: transparent; }
   .step:hover { background-color: var(--card); color: var(--text); }
   .step[aria-current="step"] { color: var(--mint); background-color: var(--mint-paper); }
   .step .tag { color: var(--text); font-weight: 620; font-size: 13px; overflow-wrap: anywhere; grid-column: 2; grid-row: 1; }
@@ -78,7 +78,7 @@
   .explorer { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; }
   .delta-slot { width: 132px; display: flex; justify-content: center; }
   .delta { display: grid; justify-items: end; color: var(--muted);
-    font: 12px ui-monospace, monospace; white-space: nowrap; cursor: help; }
+    font: 12px ui-monospace, monospace; white-space: nowrap; }
   .delta .number { font-size: 17px; font-weight: 720; color: var(--text); }
   .delta-value { display: flex; align-items: baseline; gap: 5px; }
   .menu { position: relative; }
@@ -90,6 +90,9 @@
     background: var(--well) var(--grain-surface); border-radius: 3px 5px 4px 3px;
     box-shadow: var(--sheet-shadow); padding: 13px; font-size: 13px; }
   .flyout h3 { font-size: 14px; margin-bottom: 7px; }
+  .control-tooltip { position: fixed; inset: auto; z-index: 10; pointer-events: none;
+    width: max-content; max-width: min(300px, calc(100vw - 20px)); padding: 8px 10px;
+    font-family: var(--card-font); white-space: pre-line; overflow-wrap: anywhere; }
   .drawer { position: fixed; inset: 0 auto 0 0; width: min(342px, calc(100vw - 38px));
     height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 17px 18px 22px;
     border: 0; background: #eee9d9 var(--grain-cut); color: var(--text);
@@ -98,19 +101,21 @@
   .drawer::backdrop { background: #333a2c29; }
   .drawer-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; margin-bottom: 16px; }
   .drawer-head h2 { font-size: 21px; line-height: 1.3; letter-spacing: -.025em; }
-  .drawer-right-section { margin-top: 20px; }
-  .settings-section { min-width: 0; margin: 0 0 16px; padding: 12px; border: 0; border-radius: 4px;
+  .settings-section { min-width: 0; margin-bottom: 10px; }
+  .settings-section > .disclosure-tab { --control-paper: #e9dec6; --control-hover: #dfd1b3; min-height: 38px; }
+  .settings-section[open] > .disclosure-tab:not(:hover) { --control-paper: #e4d7bb; }
+  .settings-pane { margin-top: 5px; padding: 12px; border-radius: 4px;
     background: var(--well) var(--grain-surface); box-shadow: var(--cut-shadow); }
-  .settings-section legend { padding: 0 5px; color: var(--text); font-weight: 650; }
-  .settings-section .select-options { margin-top: 0; }
-  .settings-section .options { margin-top: 12px; }
+  .settings-pane .select-options { margin-top: 0; }
+  .settings-pane .options { margin-top: 12px; }
+  .settings-pane > .options:first-child { margin: 0 0 8px; }
   .options { display: grid; gap: 10px; }
   .options label { display: flex; align-items: center; gap: 8px; color: var(--text); }
   .select-options { display: grid; gap: 5px; margin-top: 18px; }
   .select-options select { width: 100%; padding: 8px 10px; border: 0; border-radius: 3px;
     background: var(--surface) var(--grain-surface); color: var(--text); box-shadow: var(--cut-shadow); }
   .select-options small { color: var(--muted); }
-  .file-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; padding-top: 11px; }
+  .file-actions { display: flex; flex-wrap: wrap; gap: 7px; }
   input[type="range"] { accent-color: var(--mint); }
   .options input[type="checkbox"] { appearance: none; display: grid; place-items: center; flex: 0 0 14px;
     width: 14px; height: 14px; margin: 0 2px; border-radius: 2px;
@@ -209,7 +214,7 @@
     .step-menu .flyout { inset: auto auto calc(100% + 8px) 0; }
   }
 /* OVERVIEW STYLE */
-  .header h1, .drawer-head h2, .settings-section legend, .button, .icon-button, .step .tag,
+  .header h1, .drawer-head h2, .settings-pane legend, .button, .icon-button, .step .tag,
   .overview-station button, .overview-total, .carrier-badge, .carrier-count, .station-count, .status-title, .overview-stage {
     font-family: var(--card-font); text-shadow: var(--card-letter-edge);
   }
@@ -237,7 +242,7 @@
     <div class="title-group">
       <button class="button overview-toggle" id="overview-toggle" type="button" aria-controls="overview" aria-expanded="false">Overview</button>
       <div class="delta-slot"><div class="delta" id="delta" tabindex="0"></div></div>
-      <button class="icon-button" id="settings-open" type="button" aria-label="Display settings" title="Display settings"
+      <button class="icon-button" id="settings-open" type="button" aria-label="Display settings" data-tooltip="Display settings"
         aria-controls="settings" aria-expanded="false">⚙</button>
     </div>
   </header>
@@ -277,7 +282,7 @@
     </div>
     <div class="overview-transport">
       <button class="button primary" id="overview-play" type="button">Play pathway</button>
-      <button class="button" id="overview-restart" type="button" title="Return to glucose">Restart</button>
+      <button class="button" id="overview-restart" type="button" data-tooltip="Return to glucose">Restart</button>
       <div class="overview-timeline">
         <input type="range" id="overview-progress" min="0" max="10000" value="0" aria-label="Whole pathway progress">
         <div id="overview-keyframes" class="overview-keyframes" role="group" aria-label="Reaction start points"></div>
@@ -294,9 +299,9 @@
     </div>
     <div class="control-area">
       <div class="transport" id="transport">
-        <button class="button" id="prev" type="button" aria-label="Previous keyframe" title="Previous keyframe">‹ Step</button>
+        <button class="button" id="prev" type="button" aria-label="Previous keyframe" data-tooltip="Previous keyframe">‹ Step</button>
         <button class="button primary" id="play" type="button">Play</button>
-        <button class="button" id="next" type="button" aria-label="Next keyframe" title="Next keyframe">Step ›</button>
+        <button class="button" id="next" type="button" aria-label="Next keyframe" data-tooltip="Next keyframe">Step ›</button>
         <div id="timeline" class="timeline">
           <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Reaction progress">
           <div id="keyframes" class="keyframes" role="group" aria-label="Reaction keyframes"></div>
@@ -327,99 +332,112 @@
       <h2 id="settings-title">Display settings</h2>
       <button type="button" class="icon-button" id="settings-close" aria-label="Close settings">×</button>
     </header>
-    <fieldset class="settings-section">
-      <legend>Energy and graphs</legend>
-      <div class="select-options">
-        <label for="energy-condition">Energy conditions</label>
-        <select id="energy-condition" aria-describedby="energy-condition-help">
-          <option value="biochemical">Biochemical standard · ΔG°′</option>
-          <option value="chemical">Chemical standard · ΔG°</option>
-          <option value="cellular" selected>Cellular estimates · ΔG</option>
-          <option value="red-cell">Red-cell reference · ΔG</option>
-        </select>
-        <small id="energy-condition-help" hidden></small>
-      </div>
-      <div class="options">
-        <label id="overall-label"><input id="overall" type="checkbox" checked> Show energy graph</label>
-        <label id="compare-label"><input id="compare" type="checkbox"> Compare without enzyme (illustrative)</label>
-        <label id="terms-label"><input id="terms-toggle" type="checkbox" checked> Show donor and acceptor traces</label>
-        <label id="ranges-label"><input id="ranges" type="checkbox" checked> Show motion ranges</label>
-      </div>
-    </fieldset>
-    <fieldset class="settings-section" id="overview-options">
-      <legend>Pathway overview</legend>
-      <div class="options">
-        <label><input id="overview-follow" type="checkbox" checked> Follow the animation while playing</label>
-      </div>
-      <div class="select-options">
-        <label for="upcoming-reactants">Upcoming reactants</label>
-        <select id="upcoming-reactants">
-          <option value="none">No ghost</option>
-          <option value="ghost" selected>Ghost</option>
-          <option value="opaque">Show all reactants</option>
-        </select>
-      </div>
-      <fieldset class="overview-highlights">
-        <legend>Molecule highlights</legend>
-        <div class="options">
-          <label><input id="highlight-carriers" type="checkbox" checked> Energy carriers</label>
-          <div class="options" id="highlight-families"></div>
+    <details class="settings-section" id="representation-options">
+      <summary class="button disclosure-tab">Representation</summary>
+      <div class="settings-pane">
+        <div class="select-options">
+          <label for="molecule-view">Molecule view</label>
+          <select id="molecule-view">
+            <option value="auto" selected>Automatic · use the view default</option>
+            <option value="balls">Ball and stick</option>
+            <option value="skeletal">Skeletal notation</option>
+            <option value="shapes">Molecule shapes</option>
+          </select>
         </div>
-      </fieldset>
-    </fieldset>
-    <fieldset class="settings-section" id="representation-options">
-      <legend>Molecules</legend>
-      <div class="select-options">
-      <label for="molecule-view">Molecule view</label>
-      <select id="molecule-view">
-        <option value="auto" selected>Automatic · use the view default</option>
-        <option value="balls">Ball and stick</option>
-        <option value="skeletal">Skeletal notation</option>
-        <option value="shapes">Molecule shapes</option>
-      </select>
       </div>
-    </fieldset>
-    <fieldset class="settings-section" id="playback-options">
-      <legend>Animation</legend>
-      <div class="select-options">
-      <label for="playback-mode">Playback</label>
-      <select id="playback-mode" aria-describedby="playback-help">
-        <option value="continuous" title="Play through the reaction at a steady pace.">Continuous</option>
-        <option value="keyframes" selected title="Ease each morph in and out, with a short hold at each keyframe.">Pause at keyframes</option>
-      </select>
-      <small id="playback-help" hidden></small>
-      </div>
-    </fieldset>
-    <fieldset class="settings-section">
-      <legend>Pathway data</legend>
-      <div class="file-actions">
-      <button class="button" id="load" type="button">Load pathway JSON</button>
-      <button class="button" id="reset" type="button" hidden>Restore glycolysis</button>
-      <input id="file" type="file" accept=".json,application/json" hidden>
-      </div>
-      <p id="message" class="message" role="status" hidden></p>
-    </fieldset>
-    <details class="format-help drawer-right-section" id="guide">
-      <summary aria-label="About the visualization">About this view</summary>
-      <p class="legend" id="legend"></p>
-      <div class="terms" id="terms" hidden>
-        <h3>Reference reaction energies</h3><div class="term-list" id="term-list"></div>
-        <small>Reference reaction energies in kJ/mol for the selected conditions.</small>
-      </div>
-      <div class="sources" id="sources"></div>
     </details>
-    <details class="format-help">
-    <summary>Pathway data format</summary>
-    <p>Edit a copy of the example JSON and load it above. A version 1 file has a <code>title</code> and a <code>steps</code> array. Each step needs an <code>id</code>, <code>enzyme</code>, and <code>equation</code>. The viewer can display a step from those fields alone.</p>
-    <p>Add a <code>delta</code> in kJ/mol for standard ΔG°′. To add animation, supply ordered <code>frames</code> from 0 to 1, with atom IDs mapped to <code>[element, x, y, depth]</code> and bonds given as <code>[atomId, atomId, order]</code>. Layout coordinates use a 620-unit-wide scene centered vertically at zero. Keep the same atom IDs in every frame. Optional <code>profile</code> points describe unitless schematic barrier shapes on the same progress scale. Optional <code>terms</code> hold signed reference-reaction ΔG°′ values.</p>
-    <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
-    <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
-    <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
-    <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
-    <p>Optional <code>visuals.shapes</code> assigns atom IDs to cutouts. Set <code>ports</code> to pin an attachment to a polygon vertex, or use a <code>backbone</code> shape with a <code>trace</code> of atom IDs to follow the selected bonds. A backbone’s optional <code>collapsedRings</code> declares compact ring views at selected keyframes. A frame can also supply its own layout before a molecule splits. Earlier files with <code>visuals.groups</code> or <code>visuals.molecules</code> still load.</p>
+    <details class="settings-section" id="energy-options">
+      <summary class="button disclosure-tab">Energy and graphs</summary>
+      <div class="settings-pane">
+        <div class="select-options">
+          <label for="energy-condition">Energy conditions</label>
+          <select id="energy-condition" aria-describedby="energy-condition-help">
+            <option value="biochemical">Biochemical standard · ΔG°′</option>
+            <option value="chemical">Chemical standard · ΔG°</option>
+            <option value="cellular" selected>Cellular estimates · ΔG</option>
+            <option value="red-cell">Red-cell reference · ΔG</option>
+          </select>
+          <small id="energy-condition-help" hidden></small>
+        </div>
+        <div class="options">
+          <label id="overall-label"><input id="overall" type="checkbox" checked> Show energy graph</label>
+          <label id="compare-label"><input id="compare" type="checkbox"> Compare without enzyme (illustrative)</label>
+          <label id="terms-label"><input id="terms-toggle" type="checkbox" checked> Show donor and acceptor traces</label>
+          <label id="ranges-label"><input id="ranges" type="checkbox" checked> Show motion ranges</label>
+        </div>
+      </div>
+    </details>
+    <details class="settings-section" id="overview-options">
+      <summary class="button disclosure-tab">Pathway overview</summary>
+      <div class="settings-pane">
+        <div class="options">
+          <label><input id="overview-follow" type="checkbox" checked> Follow the animation while playing</label>
+        </div>
+        <div class="select-options">
+          <label for="upcoming-reactants">Upcoming reactants</label>
+          <select id="upcoming-reactants">
+            <option value="none">No ghost</option>
+            <option value="ghost" selected>Ghost</option>
+            <option value="opaque">Show all reactants</option>
+          </select>
+        </div>
+        <fieldset class="overview-highlights">
+          <legend>Molecule highlights</legend>
+          <div class="options">
+            <label><input id="highlight-carriers" type="checkbox" checked> Energy carriers</label>
+            <div class="options" id="highlight-families"></div>
+          </div>
+        </fieldset>
+      </div>
+    </details>
+    <details class="settings-section" id="playback-options">
+      <summary class="button disclosure-tab">Animation</summary>
+      <div class="settings-pane">
+        <div class="select-options">
+          <label for="playback-mode">Playback</label>
+          <select id="playback-mode" aria-describedby="playback-help">
+            <option value="continuous" data-tooltip="Play through the reaction at a steady pace.">Continuous</option>
+            <option value="keyframes" selected data-tooltip="Ease each morph in and out, with a short hold at each keyframe.">Pause at keyframes</option>
+          </select>
+          <small id="playback-help" hidden></small>
+        </div>
+      </div>
+    </details>
+    <details class="settings-section" id="pathway-data-options">
+      <summary class="button disclosure-tab">Pathway data</summary>
+      <div class="settings-pane">
+        <div class="file-actions">
+          <button class="button" id="load" type="button">Load pathway JSON</button>
+          <button class="button" id="reset" type="button" hidden>Restore glycolysis</button>
+          <input id="file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p id="message" class="message" role="status" hidden></p>
+        <details class="format-help">
+          <summary>Pathway data format</summary>
+          <p>Edit a copy of the example JSON and load it above. A version 1 file has a <code>title</code> and a <code>steps</code> array. Each step needs an <code>id</code>, <code>enzyme</code>, and <code>equation</code>. The viewer can display a step from those fields alone.</p>
+          <p>Add a <code>delta</code> in kJ/mol for standard ΔG°′. To add animation, supply ordered <code>frames</code> from 0 to 1, with atom IDs mapped to <code>[element, x, y, depth]</code> and bonds given as <code>[atomId, atomId, order]</code>. Layout coordinates use a 620-unit-wide scene centered vertically at zero. Keep the same atom IDs in every frame. Optional <code>profile</code> points describe unitless schematic barrier shapes on the same progress scale. Optional <code>terms</code> hold signed reference-reaction ΔG°′ values.</p>
+          <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
+          <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
+          <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
+          <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
+          <p>Optional <code>visuals.shapes</code> assigns atom IDs to cutouts. Set <code>ports</code> to pin an attachment to a polygon vertex, or use a <code>backbone</code> shape with a <code>trace</code> of atom IDs to follow the selected bonds. A backbone’s optional <code>collapsedRings</code> declares compact ring views at selected keyframes. A frame can also supply its own layout before a molecule splits. Earlier files with <code>visuals.groups</code> or <code>visuals.molecules</code> still load.</p>
+        </details>
+      </div>
+    </details>
+    <details class="settings-section" id="guide">
+      <summary class="button disclosure-tab">About this view</summary>
+      <div class="settings-pane">
+        <p class="legend" id="legend"></p>
+        <div class="terms" id="terms" hidden>
+          <h3>Reference reaction energies</h3><div class="term-list" id="term-list"></div>
+          <small>Reference reaction energies in kJ/mol for the selected conditions.</small>
+        </div>
+        <div class="sources" id="sources"></div>
+      </div>
     </details>
   </dialog>
 </main>
+<div class="flyout control-tooltip" id="control-tooltip" role="tooltip" hidden></div>
 <script type="application/json" id="pathway-data"><!-- DATA --></script>
 <script>
 "use strict";
@@ -487,6 +505,56 @@ function node(tag, text, className) {
   if (text !== undefined) element.textContent = text;
   if (className) element.className = className;
   return element;
+}
+
+const controlTooltip = byId("control-tooltip");
+let tooltipTrigger = null;
+
+function hideControlTooltip() {
+  if (tooltipTrigger?.getAttribute("aria-describedby") === controlTooltip.id) {
+    tooltipTrigger.removeAttribute("aria-describedby");
+  }
+  tooltipTrigger = null;
+  controlTooltip.hidden = true;
+}
+
+function showControlTooltip(trigger) {
+  if (!trigger?.dataset.tooltip || !trigger.getClientRects().length
+      || trigger.id === "frame-title" && ui["frame-info"].open) {
+    hideControlTooltip();
+    return;
+  }
+  if (trigger !== tooltipTrigger) hideControlTooltip();
+  tooltipTrigger = trigger;
+  const drawer = trigger.closest("dialog[open]");
+  const container = drawer ?? document.body;
+  if (controlTooltip.parentElement !== container) container.append(controlTooltip);
+  controlTooltip.textContent = trigger.dataset.tooltip;
+  controlTooltip.hidden = false;
+  if (!trigger.hasAttribute("aria-describedby")) trigger.setAttribute("aria-describedby", controlTooltip.id);
+  const { left, top, bottom } = trigger.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = controlTooltip;
+  const below = bottom + 6 + height <= innerHeight - 6 || top < height + 12;
+  let x = left;
+  let y = below ? bottom + 6 : top - height - 6;
+  if (drawer) {
+    const bounds = drawer.getBoundingClientRect();
+    if (bounds.left >= width + 14) {
+      x = bounds.left - width - 8;
+      y = top;
+    } else if (innerWidth - bounds.right >= width + 14) {
+      x = bounds.right + 8;
+      y = top;
+    }
+  }
+  controlTooltip.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + "px";
+  controlTooltip.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + "px";
+}
+
+function setControlHelp(trigger, help) {
+  if (trigger.dataset.tooltip === help) return;
+  trigger.dataset.tooltip = help;
+  if (trigger === tooltipTrigger) showControlTooltip(trigger);
 }
 
 function requireData(condition, error) {
@@ -682,7 +750,7 @@ function buildPathway() {
       const button = node("button", undefined, "step");
       button.type = "button";
       button.setAttribute("aria-label", (index + 1) + ". " + step.enzyme);
-      button.title = [step.equation, step.summary].filter(Boolean).join("\n");
+      button.dataset.tooltip = [step.equation, step.summary].filter(Boolean).join("\n");
       button.append(node("span", reactionNumber(index), "num"));
       button.append(node("span", step.enzyme, "tag"));
       button.addEventListener("click", () => {
@@ -692,7 +760,7 @@ function buildPathway() {
       });
       list.append(button);
     }
-    phase.append(node("summary", name, "button phase-label"), list);
+    phase.append(node("summary", name, "button disclosure-tab"), list);
     ui.pathway.append(phase);
   }
 }
@@ -742,7 +810,7 @@ function selectStep(index) {
     const button = ui[id];
     const destination = state.data.steps[neighbor];
     button.disabled = !destination;
-    button.title = destination ? destination.enzyme : button.getAttribute("aria-label");
+    setControlHelp(button, destination ? destination.enzyme : "");
   }
   ui.transport.hidden = !step.frames;
   ui["playback-options"].hidden = !step.frames;
@@ -760,10 +828,10 @@ function updateEnergyDisplay() {
     ? "Standard transformed Gibbs energy with pH buffered near 7. The equation can show protons for species-level bookkeeping."
     : "This pathway has no value for the selected conditions.");
   ui["energy-condition-help"].textContent = note;
-  ui["energy-condition"].title = note;
+  setControlHelp(ui["energy-condition"], note);
   ui.delta.hidden = !available;
   ui.delta.replaceChildren();
-  ui.delta.title = [step.energyContext, note].filter(Boolean).join("\n");
+  setControlHelp(ui.delta, [step.energyContext, note].filter(Boolean).join("\n"));
   if (available) {
     const reading = node("div", undefined, "delta-value");
     reading.append(node("span", energySymbols[mode]),
@@ -1540,8 +1608,8 @@ function buildKeyframeMarkers(frames) {
     marker.type = "button";
     marker.dataset.progress = frame.t;
     marker.style.left = (frame.t * 100) + "%";
-    marker.title = (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
-    marker.setAttribute("aria-label", marker.title);
+    marker.dataset.tooltip = (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
+    marker.setAttribute("aria-label", marker.dataset.tooltip);
     marker.addEventListener("click", () => seekProgress(frame.t));
     return marker;
   }));
@@ -1562,7 +1630,7 @@ function syncDisplay() {
     const active = position === 1 ? state.progress === 1 : Math.abs(position - state.progress) < .0005;
     if (active) {
       marker.setAttribute("aria-current", "step");
-      markerTitle = marker.title;
+      markerTitle = marker.dataset.tooltip;
     } else if (marker.hasAttribute("aria-current")) marker.removeAttribute("aria-current");
   }
   ui.scrub.setAttribute("aria-valuetext", markerTitle || ui.position.value);
@@ -1576,7 +1644,7 @@ function syncDisplay() {
     ui["frame-title"].textContent = "Pathway overview";
     ui["frame-note"].textContent = step.summary || "";
   }
-  ui["frame-title"].title = ui["frame-note"].textContent;
+  setControlHelp(ui["frame-title"], ui["frame-note"].textContent);
   draw();
   syncOverview();
 }
@@ -1673,8 +1741,8 @@ ui["next-reaction"].addEventListener("click", () => selectStep(state.index + 1))
 ui.scrub.addEventListener("input", () => seekProgress(Number(ui.scrub.value) / 1000));
 const playbackMode = ui["playback-mode"];
 function updatePlaybackHelp() {
-  const help = playbackMode.selectedOptions[0].title;
-  playbackMode.title = help;
+  const help = playbackMode.selectedOptions[0].dataset.tooltip;
+  setControlHelp(playbackMode, help);
   byId("playback-help").textContent = help;
 }
 updatePlaybackHelp();
@@ -1723,6 +1791,7 @@ ui.file.addEventListener("change", async () => {
   } catch (error) {
     ui.message.textContent = "Could not load the pathway. " + error.message;
     ui.message.hidden = false;
+    byId("pathway-data-options").open = true;
     if (!ui.settings.open) openDrawer(ui.settings, ui["settings-open"]);
   } finally {
     ui.file.value = "";
@@ -1737,7 +1806,10 @@ function openDrawer(drawer, trigger) {
 function setupDrawer(drawer, trigger, close) {
   trigger.addEventListener("click", () => openDrawer(drawer, trigger));
   close.addEventListener("click", () => drawer.close());
-  drawer.addEventListener("close", () => trigger.setAttribute("aria-expanded", "false"));
+  drawer.addEventListener("close", () => {
+    if (drawer.contains(tooltipTrigger)) hideControlTooltip();
+    trigger.setAttribute("aria-expanded", "false");
+  });
   drawer.addEventListener("click", event => {
     if (event.target !== drawer) return;
     const bounds = drawer.getBoundingClientRect();
@@ -1748,10 +1820,32 @@ function setupDrawer(drawer, trigger, close) {
 
 setupDrawer(ui["pathway-drawer"], ui["pathway-open"], ui["pathway-close"]);
 setupDrawer(ui.settings, ui["settings-open"], ui["settings-close"]);
+document.addEventListener("pointerover", event => {
+  if (event.pointerType === "touch") return;
+  const trigger = event.target.closest("[data-tooltip]");
+  if (trigger !== tooltipTrigger) showControlTooltip(trigger);
+});
+document.addEventListener("pointerout", event => {
+  if (tooltipTrigger?.contains(event.target) && !tooltipTrigger.contains(event.relatedTarget)) hideControlTooltip();
+});
+document.addEventListener("focusin", event => {
+  if (event.target.matches(":focus-visible")) showControlTooltip(event.target.closest("[data-tooltip]"));
+});
+document.addEventListener("focusout", event => {
+  if (tooltipTrigger?.contains(event.target)) hideControlTooltip();
+});
+document.addEventListener("pointerdown", hideControlTooltip);
+document.addEventListener("scroll", hideControlTooltip, { capture: true });
+window.addEventListener("resize", hideControlTooltip);
 document.addEventListener("click", event => {
+  hideControlTooltip();
   if (!ui["frame-info"].contains(event.target)) ui["frame-info"].open = false;
 });
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && tooltipTrigger) {
+    hideControlTooltip();
+    event.preventDefault();
+  }
   if (event.key === "Escape" && ui["frame-info"].open) {
     ui["frame-info"].open = false;
     ui["frame-title"].focus();

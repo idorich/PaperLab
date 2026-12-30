@@ -132,8 +132,8 @@ function buildCascadeTimeline() {
   const markers = reactions.map(({ start, index }) => {
     const button = node("button", undefined, "overview-marker");
     button.type = "button";
-    button.title = `${index + 1}. ${state.data.steps[index].enzyme}`;
-    button.setAttribute("aria-label", "Go to " + button.title);
+    button.dataset.tooltip = `${index + 1}. ${state.data.steps[index].enzyme}`;
+    button.setAttribute("aria-label", "Go to " + button.dataset.tooltip);
     button.style.left = start / time * 100 + "%";
     button.addEventListener("click", () => { stopOverview(); seekOverview(start); });
     return button;
@@ -167,8 +167,8 @@ function createStationBadge(station, reaction, data) {
     tray.classList.add("station-badges--repeated");
     const count = node("button", `×${reaction.turns}`, "station-count");
     count.type = "button";
-    count.title = `${reaction.turns} copies per glucose · show totals`;
-    count.setAttribute("aria-label", count.title);
+    count.dataset.tooltip = `${reaction.turns} copies per glucose · show totals`;
+    count.setAttribute("aria-label", count.dataset.tooltip);
     count.setAttribute("aria-pressed", "false");
     const previewTotals = show => { station.previewTotals = show; syncStationBadge(station, data); };
     count.addEventListener("pointerenter", () => previewTotals(true));
@@ -204,7 +204,7 @@ function syncStationBadge(station, data) {
     badge.carrier.dataset.tone = product ? carrierTone(id) : "pending";
     badge.multiplier.hidden = quantity === 1;
     badge.multiplier.textContent = `×${quantity}`;
-    badge.carrier.title = `${quantity} ${badge.name.textContent} ${showTotal ? "per glucose" : "per turnover"}`;
+    badge.carrier.dataset.tooltip = `${quantity} ${badge.name.textContent} ${showTotal ? "per glucose" : "per turnover"}`;
   }
 }
 
@@ -285,7 +285,7 @@ function layoutOverview() {
     const button = node("button", `${index + 1}. ${station.step.enzyme}`);
     button.type = "button";
     station.headerButton = button;
-    button.title = `Open reaction · ${signed(station.step.delta * station.slots.length, 2)} kJ/mol glucose` +
+    button.dataset.tooltip = `Open reaction · ${signed(station.step.delta * station.slots.length, 2)} kJ/mol glucose` +
       (station.step.energyContext ? ` · ${station.step.energyContext}` : "");
     button.addEventListener("click", () => openOverviewReaction(index));
     bar.append(button);
@@ -297,7 +297,7 @@ function layoutOverview() {
   sourceLink.href = source[1];
   sourceLink.textContent = mode === "cellular" ? "Cellular estimates · mixed sources" : mode === "red-cell" ? "Red-cell reference"
     : mode === "chemical" ? "Chemical standard" : "Biochemical standard";
-  sourceLink.title = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
+  sourceLink.dataset.tooltip = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
   const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations)]));
   overview.layout = { stations, width, height, motions };
   if (heightChanged) moveCamera(true);

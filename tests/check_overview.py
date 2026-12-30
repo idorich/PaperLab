@@ -151,12 +151,39 @@ def check_reaction_interface(page):
         }""", energy)
         assert [page.locator(button).bounding_box() for button in buttons] == positions
 
-    assert "Mouse iBMK cells" not in page.locator("#delta").inner_text()
-    assert "iBMK" in page.locator("#delta").get_attribute("title")
+    tooltip = page.locator("#control-tooltip")
+    delta = page.locator("#delta")
+    assert "Mouse iBMK cells" not in delta.inner_text()
+    delta.hover()
+    expect(tooltip).to_contain_text("iBMK")
+    assert not delta.get_attribute("title")
     page.locator("#settings-open").click()
-    for control, help_id in (("#energy-condition", "#energy-condition-help"), ("#playback-mode", "#playback-help")):
+    drawer = page.locator("#settings")
+    expect(drawer.locator(".settings-section[open]")).to_have_count(0)
+    expect(drawer.locator(".settings-section > summary").first).to_have_text("Representation")
+    representation = drawer.locator("#representation-options > summary")
+    representation.press("Enter")
+    expect(page.locator("#molecule-view")).to_be_visible()
+    page.locator("#molecule-view").select_option("skeletal")
+    representation.click()
+    expect(page.locator("#molecule-view")).to_be_hidden()
+    for section, control, help_id in (
+        ("#energy-options", "#energy-condition", "#energy-condition-help"),
+        ("#playback-options", "#playback-mode", "#playback-help"),
+    ):
+        page.locator(section + " > summary").click()
         expect(page.locator(help_id)).to_be_hidden()
-        assert page.locator(control).get_attribute("title")
+        target = page.locator(control)
+        target.hover()
+        expect(drawer.locator("#control-tooltip")).to_be_visible()
+        expect(tooltip).to_have_text(page.locator(help_id).text_content())
+        assert not target.get_attribute("title")
+        page.locator(section + " > summary").click()
+        expect(tooltip).to_be_hidden()
+    page.locator("#molecule-view").evaluate("""select => {
+      select.value = 'auto';
+      select.dispatchEvent(new Event('change'));
+    }""")
     page.locator("#settings-close").click()
 
     canvas = page.locator("#canvas").bounding_box()
@@ -178,7 +205,9 @@ def check_reaction_interface(page):
     phase = page.locator("#pathway .phase").first
     first_step = phase.locator(".step").first
     expect(first_step).to_have_text("01Hexokinase")
-    assert "Glucose + ATP" in first_step.get_attribute("title")
+    first_step.hover()
+    expect(page.locator("#pathway-drawer #control-tooltip")).to_be_visible()
+    expect(tooltip).to_contain_text("Glucose + ATP")
     assert first_step.evaluate("button => getComputedStyle(button).userSelect") == "none"
     assert first_step.bounding_box()["x"] > phase.locator("summary").bounding_box()["x"]
     phase.locator("summary").click()
