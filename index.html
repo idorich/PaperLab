@@ -235,9 +235,12 @@
   .overview-highlights .options { gap: 4px; margin: 0; }
   .overview-meter { display: flex; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
   .overview-stat { position: relative; }
-  .overview-total { display: block; min-inline-size: 10ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
-    background: var(--card) var(--grain-cut); box-shadow: var(--cut-shadow); color: #284138;
+  .overview-total { --tally-paper: var(--card); --tally-flash: #e9d6aa;
+    display: block; min-inline-size: 10ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
+    background: var(--tally-paper) var(--grain-cut); box-shadow: var(--cut-shadow); color: #284138;
     font-weight: 700; text-align: center; white-space: nowrap; }
+  .overview-total[data-tone="warm"] { --tally-paper: #efd3ca; --tally-flash: #e5ac99; color: #702e2b; }
+  .overview-total[data-tone="cool"] { --tally-paper: #d8e3ee; --tally-flash: #a7c2df; color: #304f77; }
   .overview-stat .flyout { inset: calc(100% + 4px) auto auto 0;
     width: max-content; max-width: min(245px, calc(100vw - 108px)); padding: 6px 9px; }
   .overview-source { margin-left: auto; font-size: 12px; color: var(--muted); text-underline-offset: 3px; }
@@ -3100,16 +3103,15 @@ function sampleHandoff(move, ratio) {
   const t = ease(ratio);
   const center = handoffCenter(move, ratio);
   const scale = lerp(before.scale, after.scale, t);
-  if (mirrored) {
-    // Viewpoint changes at the handoff. Keep both projected poses intact instead of flattening the ring.
-    const translate = (scene, anchor) => ({ ...scene, positions: new Map([...scene.positions].map(([id, point]) =>
-      [id, { ...point, x: point.x + center.x - anchor.x, y: point.y + center.y - anchor.y }])) });
-    return { center, from: translate(before, start), to: translate(after, end), mirrored };
-  }
+  const facing = mirrored && ratio >= .5 ? -1 : 1;
+  const widthFactor = mirrored ? Math.max(.012, Math.abs(Math.cos(Math.PI * intervalProgress(ratio, .16, .84)))) : 1;
   const transformedBefore = new Map(), transformedAfter = new Map();
   for (const [a, b] of move.atoms) {
     const from = before.positions.get(a), to = after.positions.get(b);
-    const x = lerp(from.x, to.x, t), y = lerp(from.y, to.y, t);
+    // Align both poses in the source orientation before turning the cutout through edge-on.
+    const endX = (to.x - end.x) * (mirrored ? -1 : 1);
+    const x = center.x + facing * lerp(from.x - start.x, endX, t);
+    const y = center.y + lerp(from.y - start.y, to.y - end.y, t);
     transformedBefore.set(a, { ...from, x, y });
     transformedAfter.set(b, { ...to, x, y });
   }
@@ -3125,7 +3127,7 @@ function sampleHandoff(move, ratio) {
     }
     return { ...scene, positions, scale };
   }
-  return { center, from: positionExplicitHydrogens(before, transformedBefore, start),
+  return { center, widthFactor, from: positionExplicitHydrogens(before, transformedBefore, start),
     to: positionExplicitHydrogens(after, transformedAfter, end) };
 }
 
@@ -3140,7 +3142,7 @@ function visibleHandoffs(clip) {
 
 function drawHandoff(move, clip, left, right) {
   const ratio = (overview.time - clip.start) / (clip.end - clip.start);
-  const { from, to, center, mirrored } = sampleHandoff(move, ratio);
+  const { from, to, center, widthFactor } = sampleHandoff(move, ratio);
   if (center.x < left - 160 || center.x > right + 160) return;
   const joining = move.window.joins;
   const targetLane = handoffLane(move, "to");
@@ -3155,13 +3157,23 @@ function drawHandoff(move, clip, left, right) {
     visibility = intervalProgress(Math.abs(center.x - handoffCenter(lead, ratio).x), 0, width);
   }
   const metabolite = mapData().metabolites[move.metabolite];
-  const turn = mirrored ? lerp(.72, 1, intervalProgress(Math.abs(ratio - .5), 0, .10)) : 1;
-  const alpha = visibility * turn;
   const entering = ratio >= .5;
   const visible = entering ? to : from;
   const origin = entering ? atomTrack(move.to, targetLane) : atomTrack(move.from, handoffLane(move, "from"));
   const familyMembers = highlightedFamilies.has(metabolite.family) ? new Set(visible.positions.keys()) : undefined;
-  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99, familyMembers });
+  const firstHit = atomHitAreas.length;
+  ctx.save();
+  ctx.translate(center.x * (1 - widthFactor), 0);
+  ctx.scale(widthFactor, 1);
+  drawCascadeMolecule(visible, origin, { opacity: visibility, ghost: visibility < .99, familyMembers });
+  ctx.restore();
+  if (widthFactor < 1) {
+    for (let i = firstHit; i < atomHitAreas.length; i += 1) {
+      const hit = atomHitAreas[i];
+      hit.x = center.x + (hit.x - center.x) * widthFactor;
+      hit.rx = hit.r * widthFactor;
+    }
+  }
   const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
   if (!merged || ratio < .67) {
     const name = joining && ratio >= .87 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;
@@ -3425,7 +3437,7 @@ function layoutOverview() {
     const endY = y(-route[index + 1]);
     const top = y(energyBounds[index].top) - upper * atomScale - headerHeight;
     const bottom = y(energyBounds[index].bottom) + lower * atomScale + 47;
-    const panel = { left, width: stationWidth, top: top + headerHeight, height: bottom - top - headerHeight,
+    const panel = { left, width: stationWidth, top, height: bottom - top,
       baseline: 0, atomScale, centerX: (footprint.left + footprint.right) / 2,
       energyScale: step.coupling ? pixelsPerEnergy : 0, proteinShift: 0 };
     const slots = Array.from({ length: reaction.turns }, (_, lane) => {
@@ -3587,7 +3599,8 @@ const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)"
 
 function updateCarrierTally(id, name, made, used) {
   const element = mapUI[`overview-${id}`];
-  const net = signed(made - used, 0);
+  const amount = made - used;
+  const net = signed(amount, 0);
   const value = `${name}: ${net}`;
   const breakdown = mapUI[`overview-${id}-breakdown`];
   const details = `${name} per glucose · ${made} made · ${used} used · ${net} net`;
@@ -3595,9 +3608,10 @@ function updateCarrierTally(id, name, made, used) {
   if (element.textContent === value) return;
   const changed = Boolean(element.textContent);
   element.textContent = value;
+  element.dataset.tone = amount > 0 ? "warm" : amount < 0 ? "cool" : "neutral";
   if (changed) {
     element.getAnimations().forEach(animation => animation.cancel());
-    element.animate([{ backgroundColor: "#efc194" }, { backgroundColor: "var(--card)" }],
+    element.animate([{ backgroundColor: "var(--tally-flash)" }, { backgroundColor: "var(--tally-paper)" }],
       { duration: prefersReducedMotion() ? 220 : 850, easing: "ease-out" });
   }
 }
@@ -3717,7 +3731,8 @@ function cascadeHit(event) {
   const bounds = surface.getBoundingClientRect();
   const x = event.clientX - bounds.left + scroller.scrollLeft;
   const y = event.clientY - bounds.top;
-  return overview.hits.findLast(hit => Math.hypot(x - hit.x, y - hit.y) <= hit.r + 3);
+  return overview.hits.findLast(hit =>
+    Math.hypot((x - hit.x) / ((hit.rx ?? hit.r) + 3), (y - hit.y) / (hit.r + 3)) <= 1);
 }
 
 surface.addEventListener("pointermove", event => {

@@ -64,9 +64,37 @@ def check_carrier_timing(page):
               const scene = cascadePose(station, pathwayPosition().progress);
               return [station.carrierBadges[0].name.textContent,
                 mapData().metabolites[carrierSpecies(scene.step, scene.bonds, scene.positions.has('ntpa'))].label,
-                mapUI['overview-atp'].textContent, mapUI['overview-nadh'].textContent];
+                mapUI['overview-atp'].textContent, mapUI['overview-nadh'].textContent,
+                mapUI['overview-atp'].dataset.tone, mapUI['overview-nadh'].dataset.tone];
             }""", [index, progress])
-            assert observed == [name, name, f"ATP: {atp}", f"NADH: {nadh}"], (mode, index, progress, observed)
+            tones = {"+": "warm", "−": "cool", "0": "neutral"}
+            assert observed == [name, name, f"ATP: {atp}", f"NADH: {nadh}", tones[atp[0]], tones[nadh[0]]], (
+                mode, index, progress, observed)
+
+
+def check_overview_geometry(page):
+    turn = page.evaluate("""() => {
+      const clip = overview.timeline.segments.find(clip => clip.index === 1 && clip.moves);
+      const move = clip.moves[0];
+      const motion = overview.layout.motions.get(move);
+      const poses = [0, .35, .49, .5, .51, .65, 1].map(progress => sampleHandoff(move, progress));
+      const samePose = (actual, expected) => [...expected.positions].every(([id, point]) =>
+        Math.hypot(actual.positions.get(id).x - point.x, actual.positions.get(id).y - point.y) < 1e-6);
+      seekOverview(lerp(clip.start, clip.end, .48));
+      return {
+        edge: poses.map(pose => pose.widthFactor),
+        level: poses.every(pose => pose.center.y === motion.start.y),
+        endpoints: samePose(poses[0].from, motion.before) && samePose(poses.at(-1).to, motion.after),
+        trace: overview.hits.some(hit => hit.id === 'sc3' && hit.origin && hit.rx < hit.r),
+        paneTops: overview.layout.stations
+          .filter(station => station.step.protein).every(station => station.panel.top === station.top),
+      };
+    }""")
+    start, approach, almost_edge, edge, turned, departing, end = turn["edge"]
+    assert start == end == 1, turn
+    assert start > approach > almost_edge > edge < turned < departing < end, turn
+    assert edge < .025, turn
+    assert all(turn[name] for name in ("level", "endpoints", "trace", "paneTops")), turn
 
 
 def check_hexokinase_handoff(page):
@@ -263,6 +291,7 @@ def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
         check_energy_marks(page)
+        check_overview_geometry(page)
         check_carrier_timing(page)
         check_hexokinase_handoff(page)
         check_toolbar_help(page)
@@ -274,7 +303,7 @@ def main():
         mobile.goto(url)
         check_narrow_layout(mobile)
         assert not errors, errors
-    print("Energy marks, carrier handoff and timing, tooltips, reaction interface, endpoint, and mobile layout passed.")
+    print("Overview geometry, energy marks, carrier handoff and timing, tooltips, reaction interface, endpoint, and mobile layout passed.")
 
 
 if __name__ == "__main__":

@@ -346,16 +346,15 @@ function sampleHandoff(move, ratio) {
   const t = ease(ratio);
   const center = handoffCenter(move, ratio);
   const scale = lerp(before.scale, after.scale, t);
-  if (mirrored) {
-    // Viewpoint changes at the handoff. Keep both projected poses intact instead of flattening the ring.
-    const translate = (scene, anchor) => ({ ...scene, positions: new Map([...scene.positions].map(([id, point]) =>
-      [id, { ...point, x: point.x + center.x - anchor.x, y: point.y + center.y - anchor.y }])) });
-    return { center, from: translate(before, start), to: translate(after, end), mirrored };
-  }
+  const facing = mirrored && ratio >= .5 ? -1 : 1;
+  const widthFactor = mirrored ? Math.max(.012, Math.abs(Math.cos(Math.PI * intervalProgress(ratio, .16, .84)))) : 1;
   const transformedBefore = new Map(), transformedAfter = new Map();
   for (const [a, b] of move.atoms) {
     const from = before.positions.get(a), to = after.positions.get(b);
-    const x = lerp(from.x, to.x, t), y = lerp(from.y, to.y, t);
+    // Align both poses in the source orientation before turning the cutout through edge-on.
+    const endX = (to.x - end.x) * (mirrored ? -1 : 1);
+    const x = center.x + facing * lerp(from.x - start.x, endX, t);
+    const y = center.y + lerp(from.y - start.y, to.y - end.y, t);
     transformedBefore.set(a, { ...from, x, y });
     transformedAfter.set(b, { ...to, x, y });
   }
@@ -371,7 +370,7 @@ function sampleHandoff(move, ratio) {
     }
     return { ...scene, positions, scale };
   }
-  return { center, from: positionExplicitHydrogens(before, transformedBefore, start),
+  return { center, widthFactor, from: positionExplicitHydrogens(before, transformedBefore, start),
     to: positionExplicitHydrogens(after, transformedAfter, end) };
 }
 
@@ -386,7 +385,7 @@ function visibleHandoffs(clip) {
 
 function drawHandoff(move, clip, left, right) {
   const ratio = (overview.time - clip.start) / (clip.end - clip.start);
-  const { from, to, center, mirrored } = sampleHandoff(move, ratio);
+  const { from, to, center, widthFactor } = sampleHandoff(move, ratio);
   if (center.x < left - 160 || center.x > right + 160) return;
   const joining = move.window.joins;
   const targetLane = handoffLane(move, "to");
@@ -401,13 +400,23 @@ function drawHandoff(move, clip, left, right) {
     visibility = intervalProgress(Math.abs(center.x - handoffCenter(lead, ratio).x), 0, width);
   }
   const metabolite = mapData().metabolites[move.metabolite];
-  const turn = mirrored ? lerp(.72, 1, intervalProgress(Math.abs(ratio - .5), 0, .10)) : 1;
-  const alpha = visibility * turn;
   const entering = ratio >= .5;
   const visible = entering ? to : from;
   const origin = entering ? atomTrack(move.to, targetLane) : atomTrack(move.from, handoffLane(move, "from"));
   const familyMembers = highlightedFamilies.has(metabolite.family) ? new Set(visible.positions.keys()) : undefined;
-  drawCascadeMolecule(visible, origin, { opacity: alpha, ghost: alpha < .99, familyMembers });
+  const firstHit = atomHitAreas.length;
+  ctx.save();
+  ctx.translate(center.x * (1 - widthFactor), 0);
+  ctx.scale(widthFactor, 1);
+  drawCascadeMolecule(visible, origin, { opacity: visibility, ghost: visibility < .99, familyMembers });
+  ctx.restore();
+  if (widthFactor < 1) {
+    for (let i = firstHit; i < atomHitAreas.length; i += 1) {
+      const hit = atomHitAreas[i];
+      hit.x = center.x + (hit.x - center.x) * widthFactor;
+      hit.rx = hit.r * widthFactor;
+    }
+  }
   const bottom = Math.max(...[...visible.positions.values()].map(atom => atom.y));
   if (!merged || ratio < .67) {
     const name = joining && ratio >= .87 ? `${metabolite.label} ×${mapData().reactions[move.to].turns}` : metabolite.label;

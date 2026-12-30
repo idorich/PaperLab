@@ -20,9 +20,12 @@
   .overview-highlights .options { gap: 4px; margin: 0; }
   .overview-meter { display: flex; gap: 5px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
   .overview-stat { position: relative; }
-  .overview-total { display: block; min-inline-size: 10ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
-    background: var(--card) var(--grain-cut); box-shadow: var(--cut-shadow); color: #284138;
+  .overview-total { --tally-paper: var(--card); --tally-flash: #e9d6aa;
+    display: block; min-inline-size: 10ch; border-radius: 2px 3px 2px 4px; padding: 3px 7px;
+    background: var(--tally-paper) var(--grain-cut); box-shadow: var(--cut-shadow); color: #284138;
     font-weight: 700; text-align: center; white-space: nowrap; }
+  .overview-total[data-tone="warm"] { --tally-paper: #efd3ca; --tally-flash: #e5ac99; color: #702e2b; }
+  .overview-total[data-tone="cool"] { --tally-paper: #d8e3ee; --tally-flash: #a7c2df; color: #304f77; }
   .overview-stat .flyout { inset: calc(100% + 4px) auto auto 0;
     width: max-content; max-width: min(245px, calc(100vw - 108px)); padding: 6px 9px; }
   .overview-source { margin-left: auto; font-size: 12px; color: var(--muted); text-underline-offset: 3px; }

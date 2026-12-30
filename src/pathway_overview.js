@@ -254,7 +254,7 @@ function layoutOverview() {
     const endY = y(-route[index + 1]);
     const top = y(energyBounds[index].top) - upper * atomScale - headerHeight;
     const bottom = y(energyBounds[index].bottom) + lower * atomScale + 47;
-    const panel = { left, width: stationWidth, top: top + headerHeight, height: bottom - top - headerHeight,
+    const panel = { left, width: stationWidth, top, height: bottom - top,
       baseline: 0, atomScale, centerX: (footprint.left + footprint.right) / 2,
       energyScale: step.coupling ? pixelsPerEnergy : 0, proteinShift: 0 };
     const slots = Array.from({ length: reaction.turns }, (_, lane) => {
@@ -416,7 +416,8 @@ const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)"
 
 function updateCarrierTally(id, name, made, used) {
   const element = mapUI[`overview-${id}`];
-  const net = signed(made - used, 0);
+  const amount = made - used;
+  const net = signed(amount, 0);
   const value = `${name}: ${net}`;
   const breakdown = mapUI[`overview-${id}-breakdown`];
   const details = `${name} per glucose · ${made} made · ${used} used · ${net} net`;
@@ -424,9 +425,10 @@ function updateCarrierTally(id, name, made, used) {
   if (element.textContent === value) return;
   const changed = Boolean(element.textContent);
   element.textContent = value;
+  element.dataset.tone = amount > 0 ? "warm" : amount < 0 ? "cool" : "neutral";
   if (changed) {
     element.getAnimations().forEach(animation => animation.cancel());
-    element.animate([{ backgroundColor: "#efc194" }, { backgroundColor: "var(--card)" }],
+    element.animate([{ backgroundColor: "var(--tally-flash)" }, { backgroundColor: "var(--tally-paper)" }],
       { duration: prefersReducedMotion() ? 220 : 850, easing: "ease-out" });
   }
 }
@@ -546,7 +548,8 @@ function cascadeHit(event) {
   const bounds = surface.getBoundingClientRect();
   const x = event.clientX - bounds.left + scroller.scrollLeft;
   const y = event.clientY - bounds.top;
-  return overview.hits.findLast(hit => Math.hypot(x - hit.x, y - hit.y) <= hit.r + 3);
+  return overview.hits.findLast(hit =>
+    Math.hypot((x - hit.x) / ((hit.rx ?? hit.r) + 3), (y - hit.y) / (hit.r + 3)) <= 1);
 }
 
 surface.addEventListener("pointermove", event => {
