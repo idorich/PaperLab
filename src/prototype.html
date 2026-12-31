@@ -238,17 +238,32 @@
     .header .icon-button { width: 36px; }
     .pathway-controls { gap: 4px; }
   }
-  @media (min-width: 740px) and (max-width: 1000px) and (max-height: 560px) {
+  @media (orientation: landscape) and (max-height: 560px) {
+    main { min-height: 0; }
+    .header { grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; padding: 5px 8px; }
+    .header :is(.reaction-heading, .overview-title, .title-group, .pathway-controls) { grid-column: auto; grid-row: auto; }
+    .header .title-group { display: flex; gap: 5px; }
+    .header .pathway-controls { gap: 4px; }
+    .header .pathway-button #app-title { display: none; }
+    .header .icon-button { width: 36px; min-height: 40px; }
+    .header .delta-slot { width: 110px; }
+    .reaction-heading :is(h1, .equation) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .compact-views .button { white-space: nowrap; }
+    .control-area { flex-wrap: nowrap; }
+    .transport { flex: 1; }
+    .control-area .status { flex: 0 1 112px; min-width: 60px; }
+  }
+  @media (min-width: 550px) and (max-width: 1000px) and (orientation: landscape) and (max-height: 560px) {
     .explorer:has(.compact-views:not([hidden])) {
       grid-template-columns: auto minmax(0,1fr);
       grid-template-rows: minmax(0,1fr) auto;
     }
     .compact-views { grid-column: 1; grid-row: 2; align-items: center; margin: 0;
       padding-inline: 9px 4px; background: var(--surface) var(--grain-surface); }
-    .compact-views .button { padding-inline: 8px; }
+    .compact-views .button { padding-inline: 7px; }
     .explorer:has(.compact-views:not([hidden])) .viewport { grid-column: 1 / -1; grid-row: 1; }
     .explorer:has(.compact-views:not([hidden])) .control-area { grid-column: 2; grid-row: 2; padding-inline-start: 6px; gap: 8px; }
-    .control-area .status { flex-basis: 112px; }
+    .control-area .status { flex-basis: clamp(60px, 13vw, 112px); }
   }
 /* OVERVIEW STYLE */
   .header h1, .drawer-head h2, .settings-pane legend, .button, .icon-button, .step .tag,
@@ -523,6 +538,7 @@ let energyHitAreas = [];
 let pointer = null;
 let compactView = "molecules";
 const compactLayout = matchMedia("(max-width: 680px), (max-width: 1000px) and (max-height: 560px)");
+const shortLandscape = matchMedia("(orientation: landscape) and (max-height: 560px)");
 const portraitTablet = matchMedia("(max-width: 1100px) and (orientation: portrait)");
 let sceneEnergyScale = 1;
 const energyVersions = new WeakMap();
@@ -1314,20 +1330,20 @@ function drawCurve(xAt, yAt, color, thickness, dash = []) {
   ctx.setLineDash([]);
 }
 
-function plotLayout(step, left, top, width, height) {
+function plotLayout(step, left, top, width, height, inlineLegend = false) {
   const numerical = finite(step.delta);
   const mechanismHeight = step.profile ? numerical ? Math.min(170, Math.max(86, height * .29)) : height : 0;
   const mechanismTop = top + height - mechanismHeight;
   const termCount = ui["terms-toggle"].checked ? couplingTerms(step).length : 0;
-  const yMin = top + 45 + 15 * termCount;
+  const yMin = top + 45 + (inlineLegend ? 0 : 15 * termCount);
   const yMax = Math.max(yMin + 12, mechanismTop - 29);
   const baseline = (yMin + yMax) / 2;
-  return { left, top, width, numerical, mechanismHeight, mechanismTop, yMin, yMax, baseline,
+  return { left, top, width, numerical, mechanismHeight, mechanismTop, yMin, yMax, baseline, inlineLegend,
     energyScale: (yMax - yMin - 8) / energyMagnitude(step) };
 }
 
 function drawEnergyEndpoints(step, panel) {
-  const { left, top, width, baseline, yMin, yMax, energyScale } = panel;
+  const { left, top, width, baseline, yMin, yMax, energyScale, inlineLegend } = panel;
   const x0 = left + 33;
   const x1 = left + width - 20;
   const xAt = t => lerp(x0, x1, t);
@@ -1348,21 +1364,25 @@ function drawEnergyEndpoints(step, panel) {
   label(compact ? "Start" : "Reactants", x0, yMax + 13, C.muted, 11, "left");
   label(compact ? "End" : "Products", x1, yMax + 13, C.muted, 11, "right");
   const points = [];
+  const entryWidth = (x1 - left - 18) / series.length;
   for (const [i, { name, group, equation, value, color, dash }] of series.entries()) {
-    const row = top + 34 + i * 15;
+    const row = top + 34 + (inlineLegend ? 0 : i * 15);
+    const entryLeft = left + 18 + (inlineLegend ? i * entryWidth : 0);
+    const entryRight = inlineLegend ? entryLeft + entryWidth - 6 : x1;
     const shortName = i === 0 ? "Net" : group.label.split("→")[0].trim() || name;
     const reference = group?.referenceEquation;
     const detail = string(reference) ? "Ionic reference · " + reference : equation ?? group?.label;
     const summary = [name, detail, signed(value, 2) + " kJ/mol"].filter(Boolean).join("\n");
-    energyHitAreas.push({ left: left + 12, right: x1 + 5, top: row - 7, bottom: row + 7, text: summary, color });
+    energyHitAreas.push({ left: entryLeft - (inlineLegend ? 4 : 6), right: entryRight + (inlineLegend ? 3 : 5),
+      top: row - 7, bottom: row + 7, text: summary, color });
     ctx.setLineDash(dash);
-    line(left + 18, row, left + 31, row, color, 2);
+    line(entryLeft, row, entryLeft + 13, row, color, 2);
     ctx.setLineDash([]);
     const reading = signed(value, 2);
-    const nameX = left + (compact ? 34 : 37);
+    const nameX = entryLeft + (compact || inlineLegend ? 16 : 19);
     ctx.font = "680 11px system-ui, sans-serif";
-    boundedLabel(shortName, nameX, row, Math.max(0, x1 - nameX - ctx.measureText(reading).width - 6), color);
-    label(reading, x1, row, color, 11, "right", 680);
+    boundedLabel(shortName, nameX, row, Math.max(0, entryRight - nameX - ctx.measureText(reading).width - 6), color);
+    label(reading, entryRight, row, color, 11, "right", 680);
     const yAt = t => baseline + referenceOffset(step, value, t, energyScale);
     const start = yAt(0), end = yAt(1);
     if (i === 0 && ui.ranges.checked && Math.abs(end - start) >= 7) {
@@ -1584,8 +1604,11 @@ function draw() {
   const chartWidth = both && !stacked ? Math.min(390, Math.max(width * .24, Math.min(264, width * .44))) : width;
   const sceneWidth = both && !stacked ? width - chartWidth : width;
   const sceneHeight = stacked ? height - Math.min(365, Math.max(240, height * .36)) : height;
-  const plot = graph ? plotLayout(step, both && !stacked ? sceneWidth : 0,
-    stacked ? sceneHeight : 0, chartWidth, stacked ? height - sceneHeight : height) : null;
+  const splitCharts = graph && shortLandscape.matches && !both && finite(step.delta) && step.profile && width >= 500;
+  const energyWidth = splitCharts ? Math.round(chartWidth * .60) : chartWidth;
+  const graphStep = splitCharts ? { ...step, profile: undefined } : step;
+  const plot = graph ? plotLayout(graphStep, both && !stacked ? sceneWidth : 0,
+    stacked ? sceneHeight : 0, energyWidth, stacked ? height - sceneHeight : height, splitCharts) : null;
   const scenePanel = panelLayout(step, 0, 0, sceneWidth, sceneHeight);
   const alignLevels = plot?.numerical && both && !stacked;
   if (alignLevels && step.coupling) {
@@ -1625,7 +1648,11 @@ function draw() {
       ctx.fillRect(plot.left, plot.top, stacked ? plot.width : depth, stacked ? depth : plotHeight);
     }
     if (plot.numerical) drawEnergyEndpoints(step, plot);
-    if (step.profile) drawMechanismProfile(step.profile, plot, state.progress);
+    if (splitCharts) {
+      line(energyWidth, 0, energyWidth, height, C.grid);
+      drawMechanismProfile(step.profile, { left: energyWidth, width: chartWidth - energyWidth,
+        numerical: false, mechanismTop: 0, mechanismHeight: height }, state.progress);
+    } else if (step.profile) drawMechanismProfile(step.profile, plot, state.progress);
   }
   if (!step.frames && !graph) label("This step has an equation and pathway context.", 17, 52, C.muted, 13);
   showAtomTooltip();
@@ -1642,6 +1669,7 @@ for (const view of ["molecules", "energy"]) {
 }
 compactLayout.addEventListener("change", draw);
 portraitTablet.addEventListener("change", draw);
+shortLandscape.addEventListener("change", draw);
 
 function pointedAtom() {
   return pointer && atomHitAreas.findLast(({ x, y, r }) => Math.hypot(pointer.x - x, pointer.y - y) <= r + 3);

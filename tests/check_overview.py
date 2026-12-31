@@ -301,6 +301,33 @@ def check_focus_view(page):
     expect(button).to_have_attribute("aria-label", "Enter focus view")
 
 
+def check_short_landscape(page):
+    page.evaluate("selectStep(2)")
+    page.locator("#show-energy").tap()
+    graph = page.evaluate("""() => {
+      const net = drawEnergyEndpoints;
+      const profile = drawMechanismProfile;
+      let energy, barrier;
+      try {
+        drawEnergyEndpoints = (step, plot) => { energy = plot; net(step, plot); };
+        drawMechanismProfile = (curve, plot, progress) => { barrier = plot; profile(curve, plot, progress); };
+        draw();
+        return { sideBySide: energy.left + energy.width === barrier.left,
+          energySpan: energy.yMax - energy.yMin, fits: document.documentElement.scrollHeight === innerHeight };
+      } finally {
+        drawEnergyEndpoints = net;
+        drawMechanismProfile = profile;
+      }
+    }""")
+    assert graph["sideBySide"] and graph["fits"] and graph["energySpan"] >= 80, graph
+    page.locator("#overview-toggle").tap()
+    captions = page.locator(".overview-caption")
+    expect(captions).to_have_count(10)
+    expect(captions.nth(0)).to_have_text("Glucose → G6P")
+    expect(captions.nth(4)).to_have_text("DHAP → G3P")
+    assert page.evaluate("document.documentElement.scrollHeight === innerHeight")
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", help="Path to an installed Chrome or Chromium binary")
@@ -328,6 +355,10 @@ def main():
         mobile.add_init_script("Object.defineProperty(document, 'fullscreenEnabled', { value: false })")
         mobile.goto(args.preview.resolve().as_uri())
         check_focus_view(mobile)
+        landscape = browser.new_page(viewport={"width": 721, "height": 353}, is_mobile=True, has_touch=True)
+        landscape.on("pageerror", lambda error: errors.append(str(error)))
+        landscape.goto(args.preview.resolve().as_uri())
+        check_short_landscape(landscape)
         assert not errors, errors
     print("Overview geometry, energy marks, carrier handoff and timing, tooltips, reaction interface, endpoint, and mobile layout passed.")
 

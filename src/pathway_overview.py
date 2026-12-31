@@ -112,8 +112,12 @@ def overview_data(steps, moves):
                for stage in STAGES)
     reactions = []
     for index, step in enumerate(steps):
+        reactants = [move["metabolite"] for move in moves if move["to"] == index] or [name for name, _ in STAGES[index]]
+        products = [move["metabolite"] for move in moves if move["from"] == index] or [name for name, _ in STAGES[index + 1]]
+        caption = " → ".join(" + ".join(METABOLITES[name][0] for name in dict.fromkeys(side))
+                             for side in (reactants, products))
         reactions.append({"label": ACRONYMS[index], "turns": 1 if index < 5 else 2,
-                          "carriers": CARRIERS.get(step["id"])})
+                          "carriers": CARRIERS.get(step["id"]), "caption": caption})
     provenance = [[{atom: f"{i}/{lane}/{atom}" for atom in step["frames"][0]["atoms"]}
                    for lane in range(reaction["turns"])]
                   for i, (step, reaction) in enumerate(zip(steps, reactions))]

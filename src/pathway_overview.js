@@ -239,14 +239,18 @@ function layoutOverview() {
   const footprints = steps.map((step, index) => envelopeForOverview(step, index));
   const upper = Math.max(...footprints.map(bounds => -bounds.top));
   const lower = Math.max(...footprints.map(bounds => bounds.bottom));
-  const headerHeight = 37;
-  const usable = Math.max(30, height - headerHeight - 87);
-  const pixelsPerEnergy = usable * .44 / (max - min || 1);
-  const atomScale = Math.min(2.5, usable * .56 / (upper + lower));
+  const short = shortLandscape.matches;
+  const headerHeight = short ? 30 : 37;
+  const topMargin = short ? 8 : 14;
+  const paneBottom = short ? 34 : 47;
+  const usable = Math.max(30, height - headerHeight - (short ? 50 : 87));
+  const energyShare = short ? .30 : .44;
+  const pixelsPerEnergy = usable * energyShare / (max - min || 1);
+  const atomScale = Math.min(2.5, usable * (1 - energyShare) / (upper + lower));
   const compact = width <= 1050;
   const paneLimit = width - 28;
   const panePadding = compact ? Math.min(48, width * .12) : 92;
-  const y = energy => 14 + headerHeight + upper * atomScale + (energy - min) * pixelsPerEnergy;
+  const y = energy => topMargin + headerHeight + upper * atomScale + (energy - min) * pixelsPerEnergy;
   let left = 14;
   const stations = steps.map((step, index) => {
     const reaction = data.reactions[index];
@@ -258,7 +262,7 @@ function layoutOverview() {
     const startY = y(-route[index]);
     const endY = y(-route[index + 1]);
     const top = y(energyBounds[index].top) - upper * atomScale - headerHeight;
-    const bottom = y(energyBounds[index].bottom) + lower * atomScale + 47;
+    const bottom = y(energyBounds[index].bottom) + lower * atomScale + paneBottom;
     const panel = { left, width: stationWidth, top, height: bottom - top,
       baseline: 0, atomScale: paneScale, centerX: (footprint.left + footprint.right) / 2,
       energyScale: step.coupling ? pixelsPerEnergy : 0, proteinShift: 0 };
@@ -295,7 +299,10 @@ function layoutOverview() {
     button.addEventListener("click", () => openOverviewReaction(index));
     bar.append(button);
     const reaction = data.reactions[index];
-    return [bar, createStationBadge(station, reaction, data)];
+    const caption = node("p", reaction.caption, "overview-caption");
+    const badgeSpace = reaction.carriers && mapUI["highlight-carriers"].checked ? 112 : 32;
+    caption.style.cssText = `left:${station.left + 12}px;top:${station.top + station.height - 12}px;max-width:${station.width - badgeSpace}px`;
+    return [bar, caption, createStationBadge(station, reaction, data)];
   }).flat());
   const source = mode === "biochemical" ? state.data.sources[0] : mode === "cellular" ? steps[4].energySource : steps[0].energySource;
   const sourceLink = mapUI["overview-source"];

@@ -46,6 +46,8 @@
     background: #e9e1c9 var(--grain-cut); font-size: 14px; line-height: 1.2; font-weight: 700; text-align: left; pointer-events: auto; }
   .overview-station button:hover { background-color: var(--card-hover); }
   .overview-station button[aria-current="step"] { color: #234734; background-color: var(--mint-paper); }
+  .overview-caption { position: absolute; z-index: 2; transform: translateY(-100%); pointer-events: none;
+    color: var(--muted); font: 640 12px/1.25 var(--card-font); }
   .station-badges { position: absolute; z-index: 2; display: flex; align-items: center; gap: 15px;
     transform: translate(-100%, -100%); pointer-events: none; }
   .station-badges--repeated { padding-right: 29px; }
@@ -100,4 +102,10 @@
     .overview-energy .flyout p { margin-top: 4px; }
     .overview-energy-wide { display: none; }
     .overview-energy-brief { display: block; }
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .overview-toolbar, .overview-transport { padding-block: 5px; gap: 4px 8px; }
+    .overview-timeline { order: 0; flex: 1 1 120px; min-width: 100px; }
+    .overview-stage { flex: 0 1 auto; max-width: 25%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .trace-note { margin-inline-start: auto; }
   }
