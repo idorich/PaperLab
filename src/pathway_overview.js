@@ -225,7 +225,7 @@ function layoutOverview() {
   const width = scroller.clientWidth;
   const height = scroller.clientHeight;
   if (!width || !height) return;
-  const heightChanged = overview.layout && overview.layout.height !== height;
+  const viewportChanged = overview.layout && (overview.layout.width !== width || overview.layout.height !== height);
   const data = mapData();
   const mode = ui["energy-condition"].value;
   const steps = state.data.steps.map(step => stepWithEnergy(step, mode));
@@ -243,19 +243,24 @@ function layoutOverview() {
   const usable = Math.max(30, height - headerHeight - 87);
   const pixelsPerEnergy = usable * .44 / (max - min || 1);
   const atomScale = Math.min(2.5, usable * .56 / (upper + lower));
+  const compact = width <= 1050;
+  const paneLimit = width - 28;
+  const panePadding = compact ? Math.min(48, width * .12) : 92;
   const y = energy => 14 + headerHeight + upper * atomScale + (energy - min) * pixelsPerEnergy;
   let left = 14;
   const stations = steps.map((step, index) => {
     const reaction = data.reactions[index];
     const substrate = index === 0 ? data.substrate : null;
     const footprint = reactionFootprint(step);
-    const stationWidth = Math.ceil(Math.max(250, (footprint.right - footprint.left) * atomScale + 92));
+    const span = footprint.right - footprint.left;
+    const paneScale = compact ? Math.min(atomScale, (paneLimit - panePadding) / span) : atomScale;
+    const stationWidth = Math.ceil(Math.max(250, span * paneScale + panePadding));
     const startY = y(-route[index]);
     const endY = y(-route[index + 1]);
     const top = y(energyBounds[index].top) - upper * atomScale - headerHeight;
     const bottom = y(energyBounds[index].bottom) + lower * atomScale + 47;
     const panel = { left, width: stationWidth, top, height: bottom - top,
-      baseline: 0, atomScale, centerX: (footprint.left + footprint.right) / 2,
+      baseline: 0, atomScale: paneScale, centerX: (footprint.left + footprint.right) / 2,
       energyScale: step.coupling ? pixelsPerEnergy : 0, proteinShift: 0 };
     const slots = Array.from({ length: reaction.turns }, (_, lane) => {
       const incoming = data.handoffs.find(move => move.to === index && handoffLane(move, "to") === lane);
@@ -300,7 +305,7 @@ function layoutOverview() {
   sourceLink.dataset.tooltip = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
   const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations)]));
   overview.layout = { stations, width, height, motions };
-  if (heightChanged) moveCamera(true);
+  if (viewportChanged) moveCamera(true);
   drawCascade();
   syncOverview();
 }
@@ -348,6 +353,7 @@ function moveCamera(immediate) {
   const { index, clip, progress } = pathwayPosition();
   const station = stations[index];
   let focus;
+  let anchor = .47;
   if (clip.moves) {
     // Follow DHAP at the split by default. The direct G3P takes the bypass ahead of it.
     const moves = visibleHandoffs(clip);
@@ -357,11 +363,14 @@ function moveCamera(immediate) {
       const centers = moves.map(move => handoffCenter(move, ratio));
       focus = (Math.min(...centers.map(center => center.x)) + Math.max(...centers.map(center => center.x))) / 2;
     } else focus = handoffCenter(followed, ratio).x;
+  } else if (station.width <= width - 24) {
+    focus = station.left + station.width / 2;
+    anchor = .5;
   } else {
     const center = backboneCenter(cascadePose(station, progress));
     focus = lerp(center.x, station.left + station.width * .5, Math.min(.64, width / station.width * .42));
   }
-  const target = Math.max(0, Math.min(scroller.scrollWidth - width, focus - width * .47));
+  const target = Math.max(0, Math.min(scroller.scrollWidth - width, focus - width * anchor));
   scroller.scrollLeft = immediate ? target : lerp(scroller.scrollLeft, target, .2);
 }
 
@@ -552,9 +561,7 @@ function cascadeHit(event) {
     Math.hypot((x - hit.x) / ((hit.rx ?? hit.r) + 3), (y - hit.y) / (hit.r + 3)) <= 1);
 }
 
-surface.addEventListener("pointermove", event => {
-  if (event.pointerType === "touch") return;
-  const hit = cascadeHit(event);
+function showOverviewAtomTooltip(event, hit) {
   const tip = mapUI["overview-tooltip"];
   tip.hidden = !hit;
   if (hit) {
@@ -562,12 +569,20 @@ surface.addEventListener("pointermove", event => {
     tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, event.clientX + 10)) + "px";
     tip.style.top = Math.max(4, event.clientY - tip.offsetHeight - 6) + "px";
   }
+}
+
+surface.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") return;
+  const hit = cascadeHit(event);
+  showOverviewAtomTooltip(event, hit);
   previewAtom(hit?.origin ?? null);
 });
 surface.addEventListener("pointerleave", () => { mapUI["overview-tooltip"].hidden = true; previewAtom(null); });
 surface.addEventListener("click", event => {
-  const origin = cascadeHit(event)?.origin;
+  const hit = cascadeHit(event);
+  const origin = hit?.origin;
   if (origin) pinAtom(origin === overview.pin ? null : origin);
+  if (event.pointerType === "touch") showOverviewAtomTooltip(event, hit);
 });
 mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.open));
 mapUI["overview-play"].addEventListener("click", () => {

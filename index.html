@@ -76,6 +76,10 @@
   .step .tag { color: var(--text); font-weight: 620; font-size: 13px; overflow-wrap: anywhere; grid-column: 2; grid-row: 1; }
   .step .num { font: 11px ui-monospace, monospace; }
   .explorer { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; }
+  .explorer:has(.compact-views:not([hidden])) { grid-template-rows: auto minmax(0,1fr) auto; }
+  .compact-views { display: flex; gap: 4px; margin: 7px 8px 0; }
+  .compact-views .button { flex: 1; }
+  .compact-views [aria-pressed="true"] { --control-paper: var(--mint-paper); --control-hover: var(--mint-paper); color: var(--mint); }
   .delta-slot { width: 132px; display: flex; justify-content: center; }
   .delta { display: grid; justify-items: end; color: var(--muted);
     font: 12px ui-monospace, monospace; white-space: nowrap; }
@@ -131,6 +135,7 @@
   .viewport { position: relative; min-height: 0; margin: clamp(8px, 1.15vw, 20px); border-radius: 3px;
     background: var(--well) var(--grain-surface); overflow: hidden; box-shadow: var(--sheet-shadow); }
   canvas { position: absolute; display: block; inset: 0; width: 100%; height: 100%; }
+  .explorer:has(.compact-views:not([hidden])) .viewport { margin-top: 6px; }
   .atom-tooltip { position: absolute; z-index: 2; pointer-events: none; padding: 5px 8px;
     border-radius: 3px; background: color-mix(in srgb, var(--tooltip-color, var(--well)) 23%, var(--well)) var(--grain-surface);
     color: var(--text); font-size: 12px; box-shadow: var(--sheet-shadow); white-space: pre-line;
@@ -212,6 +217,26 @@
     .button.primary { min-width: 56px; }
     .status { flex: 0 0 min(100%, 210px); }
     .step-menu .flyout { inset: auto auto calc(100% + 8px) 0; }
+  }
+  @media (pointer: coarse) {
+    .header :is(.button, .icon-button), .transport .button, .overview-transport .button { min-height: 44px; }
+    .header .icon-button { width: 44px; }
+    .compact-views .button { min-height: 42px; }
+    @media (max-width: 680px) {
+      .header { grid-template-columns: minmax(0,1fr) auto 44px; }
+    }
+  }
+  @media (min-width: 740px) and (max-width: 950px) and (max-height: 510px) {
+    .explorer:has(.compact-views:not([hidden])) {
+      grid-template-columns: auto minmax(0,1fr);
+      grid-template-rows: minmax(0,1fr) auto;
+    }
+    .compact-views { grid-column: 1; grid-row: 2; align-items: center; margin: 0;
+      padding-inline: 9px 4px; background: var(--surface) var(--grain-surface); }
+    .compact-views .button { padding-inline: 8px; }
+    .explorer:has(.compact-views:not([hidden])) .viewport { grid-column: 1 / -1; grid-row: 1; }
+    .explorer:has(.compact-views:not([hidden])) .control-area { grid-column: 2; grid-row: 2; padding-inline-start: 6px; gap: 8px; }
+    .control-area .status { flex-basis: 112px; }
   }
   .overview-title { font-size: clamp(18px, 2vw, 26px); letter-spacing: -.028em; line-height: 1.15; }
   .overview-toggle { color: var(--mint); }
@@ -396,6 +421,10 @@
     </div>
   </section>
   <section class="explorer" aria-labelledby="enzyme">
+    <div class="compact-views" id="compact-views" role="group" aria-label="Reaction display" hidden>
+      <button class="button" id="show-molecules" type="button" aria-pressed="true" aria-controls="canvas">Molecules</button>
+      <button class="button" id="show-energy" type="button" aria-pressed="false" aria-controls="canvas">Energy graph</button>
+    </div>
     <div class="viewport">
       <canvas id="canvas" role="img" aria-label="Synchronized ball-and-stick scene and schematic Gibbs free-energy chart"></canvas>
       <div id="atom-tooltip" class="atom-tooltip" aria-hidden="true" hidden></div>
@@ -554,6 +583,7 @@ const ui = Object.fromEntries([
   "terms", "term-list", "legend", "sources", "reaction-list", "guide", "settings", "frame-info",
   "pathway-drawer", "pathway-open", "pathway-close", "settings-open", "settings-close",
   "reaction-nav", "previous-reaction", "next-reaction",
+  "compact-views", "show-molecules", "show-energy",
 ].map(id => [id, byId(id)]));
 const state = { data: builtIn, index: 0, progress: 0, playback: null, previousTime: null, plan: null, elapsed: 0 };
 let ctx = ui.canvas.getContext("2d");
@@ -576,6 +606,9 @@ const elementNames = {
 let atomHitAreas = [];
 let energyHitAreas = [];
 let pointer = null;
+let compactView = "molecules";
+const compactLayout = matchMedia("(max-width: 640px), (max-width: 950px) and (max-height: 510px)");
+const portraitTablet = matchMedia("(max-width: 1100px) and (orientation: portrait)");
 let sceneEnergyScale = 1;
 const energyVersions = new WeakMap();
 const energySymbols = { biochemical: "ΔG°′", chemical: "ΔG°", cellular: "ΔG", "red-cell": "ΔG" };
@@ -2422,17 +2455,21 @@ function drawScene(step, panel) {
 
 function draw() {
   const step = current();
+  const hasGraph = ui.overall.checked && Boolean(finite(step.delta) || step.profile);
+  const compact = compactLayout.matches && hasGraph && Boolean(step.frames);
+  ui["compact-views"].hidden = !compact;
   const width = ui.canvas.clientWidth;
   const height = ui.canvas.clientHeight;
   if (!width || !height) return;
   atomHitAreas = [];
   energyHitAreas = [];
-  const graph = ui.overall.checked && Boolean(finite(step.delta) || step.profile);
-  const both = graph && Boolean(step.frames);
-  const stacked = both && width < 750 && height > 400;
+  const graph = hasGraph && (!compact || compactView === "energy");
+  const molecules = step.frames && (!compact || compactView === "molecules");
+  const both = graph && Boolean(molecules);
+  const stacked = both && portraitTablet.matches;
   const chartWidth = both && !stacked ? Math.min(390, Math.max(width * .24, Math.min(264, width * .44))) : width;
   const sceneWidth = both && !stacked ? width - chartWidth : width;
-  const sceneHeight = stacked ? Math.max(height * .54, height - 385) : height;
+  const sceneHeight = stacked ? height - Math.min(365, Math.max(240, height * .36)) : height;
   const plot = graph ? plotLayout(step, both && !stacked ? sceneWidth : 0,
     stacked ? sceneHeight : 0, chartWidth, stacked ? height - sceneHeight : height) : null;
   const scenePanel = panelLayout(step, 0, 0, sceneWidth, sceneHeight);
@@ -2441,7 +2478,7 @@ function draw() {
     scenePanel.baseline = plot.baseline;
     scenePanel.energyScale = Math.min(scenePanel.energyScale, plot.energyScale);
   }
-  const scene = fitMoleculeScale(step, scenePanel);
+  const scene = molecules ? fitMoleculeScale(step, scenePanel) : null;
   if (alignLevels) {
     plot.energyScale = Math.min(plot.energyScale, scene.energyScale);
     const halfTravel = energyMagnitude(step) * plot.energyScale / 2;
@@ -2449,7 +2486,7 @@ function draw() {
     const lastLevel = plot.yMax - 4 - halfTravel;
     plot.baseline = Math.max(firstLevel, Math.min(lastLevel, scene.baseline + scene.referenceY));
   }
-  sceneEnergyScale = scene.energyScale;
+  if (scene) sceneEnergyScale = scene.energyScale;
   const pixel = window.devicePixelRatio || 1;
   if (ui.canvas.width !== Math.round(width * pixel) || ui.canvas.height !== Math.round(height * pixel)) {
     ui.canvas.width = Math.round(width * pixel);
@@ -2457,7 +2494,7 @@ function draw() {
   }
   ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  if (step.frames) drawScene(step, scene);
+  if (scene) drawScene(step, scene);
   if (graph) {
     if (both) {
       const plotHeight = height - plot.top;
@@ -2479,6 +2516,18 @@ function draw() {
   if (!step.frames && !graph) label("This step has an equation and pathway context.", 17, 52, C.muted, 13);
   showAtomTooltip();
 }
+
+for (const view of ["molecules", "energy"]) {
+  ui["show-" + view].addEventListener("click", () => {
+    compactView = view;
+    ui["show-molecules"].setAttribute("aria-pressed", String(view === "molecules"));
+    ui["show-energy"].setAttribute("aria-pressed", String(view === "energy"));
+    pointer = null;
+    draw();
+  });
+}
+compactLayout.addEventListener("change", draw);
+portraitTablet.addEventListener("change", draw);
 
 function pointedAtom() {
   return pointer && atomHitAreas.findLast(({ x, y, r }) => Math.hypot(pointer.x - x, pointer.y - y) <= r + 3);
@@ -2672,6 +2721,7 @@ ui.canvas.addEventListener("click", event => {
   pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   const origin = pointedAtom()?.origin;
   if (origin) pinAtom(origin === overview.pin ? null : origin);
+  if (event.pointerType === "touch") showAtomTooltip();
 });
 for (const option of [ui.overall, ui.compare, ui["terms-toggle"], ui.ranges]) {
   option.addEventListener("change", () => { updateOptions(); draw(); });
@@ -3408,7 +3458,7 @@ function layoutOverview() {
   const width = scroller.clientWidth;
   const height = scroller.clientHeight;
   if (!width || !height) return;
-  const heightChanged = overview.layout && overview.layout.height !== height;
+  const viewportChanged = overview.layout && (overview.layout.width !== width || overview.layout.height !== height);
   const data = mapData();
   const mode = ui["energy-condition"].value;
   const steps = state.data.steps.map(step => stepWithEnergy(step, mode));
@@ -3426,19 +3476,24 @@ function layoutOverview() {
   const usable = Math.max(30, height - headerHeight - 87);
   const pixelsPerEnergy = usable * .44 / (max - min || 1);
   const atomScale = Math.min(2.5, usable * .56 / (upper + lower));
+  const compact = width <= 1050;
+  const paneLimit = width - 28;
+  const panePadding = compact ? Math.min(48, width * .12) : 92;
   const y = energy => 14 + headerHeight + upper * atomScale + (energy - min) * pixelsPerEnergy;
   let left = 14;
   const stations = steps.map((step, index) => {
     const reaction = data.reactions[index];
     const substrate = index === 0 ? data.substrate : null;
     const footprint = reactionFootprint(step);
-    const stationWidth = Math.ceil(Math.max(250, (footprint.right - footprint.left) * atomScale + 92));
+    const span = footprint.right - footprint.left;
+    const paneScale = compact ? Math.min(atomScale, (paneLimit - panePadding) / span) : atomScale;
+    const stationWidth = Math.ceil(Math.max(250, span * paneScale + panePadding));
     const startY = y(-route[index]);
     const endY = y(-route[index + 1]);
     const top = y(energyBounds[index].top) - upper * atomScale - headerHeight;
     const bottom = y(energyBounds[index].bottom) + lower * atomScale + 47;
     const panel = { left, width: stationWidth, top, height: bottom - top,
-      baseline: 0, atomScale, centerX: (footprint.left + footprint.right) / 2,
+      baseline: 0, atomScale: paneScale, centerX: (footprint.left + footprint.right) / 2,
       energyScale: step.coupling ? pixelsPerEnergy : 0, proteinShift: 0 };
     const slots = Array.from({ length: reaction.turns }, (_, lane) => {
       const incoming = data.handoffs.find(move => move.to === index && handoffLane(move, "to") === lane);
@@ -3483,7 +3538,7 @@ function layoutOverview() {
   sourceLink.dataset.tooltip = mode === "cellular" ? "Hexokinase uses human red-cell data. Steps 2–10 use mouse iBMK estimates. This is a composite cellular profile for cytosolic glycolysis." : source[0];
   const motions = new Map(data.handoffs.map(move => [move, prepareHandoff(move, stations)]));
   overview.layout = { stations, width, height, motions };
-  if (heightChanged) moveCamera(true);
+  if (viewportChanged) moveCamera(true);
   drawCascade();
   syncOverview();
 }
@@ -3531,6 +3586,7 @@ function moveCamera(immediate) {
   const { index, clip, progress } = pathwayPosition();
   const station = stations[index];
   let focus;
+  let anchor = .47;
   if (clip.moves) {
     // Follow DHAP at the split by default. The direct G3P takes the bypass ahead of it.
     const moves = visibleHandoffs(clip);
@@ -3540,11 +3596,14 @@ function moveCamera(immediate) {
       const centers = moves.map(move => handoffCenter(move, ratio));
       focus = (Math.min(...centers.map(center => center.x)) + Math.max(...centers.map(center => center.x))) / 2;
     } else focus = handoffCenter(followed, ratio).x;
+  } else if (station.width <= width - 24) {
+    focus = station.left + station.width / 2;
+    anchor = .5;
   } else {
     const center = backboneCenter(cascadePose(station, progress));
     focus = lerp(center.x, station.left + station.width * .5, Math.min(.64, width / station.width * .42));
   }
-  const target = Math.max(0, Math.min(scroller.scrollWidth - width, focus - width * .47));
+  const target = Math.max(0, Math.min(scroller.scrollWidth - width, focus - width * anchor));
   scroller.scrollLeft = immediate ? target : lerp(scroller.scrollLeft, target, .2);
 }
 
@@ -3735,9 +3794,7 @@ function cascadeHit(event) {
     Math.hypot((x - hit.x) / ((hit.rx ?? hit.r) + 3), (y - hit.y) / (hit.r + 3)) <= 1);
 }
 
-surface.addEventListener("pointermove", event => {
-  if (event.pointerType === "touch") return;
-  const hit = cascadeHit(event);
+function showOverviewAtomTooltip(event, hit) {
   const tip = mapUI["overview-tooltip"];
   tip.hidden = !hit;
   if (hit) {
@@ -3745,12 +3802,20 @@ surface.addEventListener("pointermove", event => {
     tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, event.clientX + 10)) + "px";
     tip.style.top = Math.max(4, event.clientY - tip.offsetHeight - 6) + "px";
   }
+}
+
+surface.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") return;
+  const hit = cascadeHit(event);
+  showOverviewAtomTooltip(event, hit);
   previewAtom(hit?.origin ?? null);
 });
 surface.addEventListener("pointerleave", () => { mapUI["overview-tooltip"].hidden = true; previewAtom(null); });
 surface.addEventListener("click", event => {
-  const origin = cascadeHit(event)?.origin;
+  const hit = cascadeHit(event);
+  const origin = hit?.origin;
   if (origin) pinAtom(origin === overview.pin ? null : origin);
+  if (event.pointerType === "touch") showOverviewAtomTooltip(event, hit);
 });
 mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.open));
 mapUI["overview-play"].addEventListener("click", () => {

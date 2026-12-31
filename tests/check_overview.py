@@ -270,12 +270,20 @@ def check_narrow_layout(page):
     expect(page.locator("#overview-energy")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#overview-energy-help")).to_be_hidden()
     assert page.locator("#overview-scroll").bounding_box() == closed
+    assert page.evaluate("overview.layout.stations.every(station => station.width + 24 <= scroller.clientWidth)")
     page.locator("#overview-toggle").tap()
     expect(page.locator("#delta")).to_be_visible()
     for button in ("#previous-reaction", "#next-reaction", "#overview-toggle", "#settings-open"):
         bounds = page.locator(button).bounding_box()
         assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320, (button, bounds)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    expect(page.locator("#show-molecules")).to_have_attribute("aria-pressed", "true")
+    progress = page.locator("#scrub").input_value()
+    page.locator("#show-energy").tap()
+    assert page.evaluate("!atomHitAreas.length && energyHitAreas.length > 0")
+    page.locator("#show-molecules").tap()
+    assert page.evaluate("atomHitAreas.length > 0")
+    expect(page.locator("#scrub")).to_have_value(progress)
 
 
 def main():
