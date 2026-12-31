@@ -286,6 +286,21 @@ def check_narrow_layout(page):
     expect(page.locator("#scrub")).to_have_value(progress)
 
 
+def check_focus_view(page):
+    page.evaluate("seekProgress(.53)")
+    button = page.locator("#fullscreen-toggle")
+    settings = page.locator("#settings-open")
+    assert settings.bounding_box()["x"] + settings.bounding_box()["width"] <= button.bounding_box()["x"]
+    height = page.locator(".viewport").bounding_box()["height"]
+    expect(button).to_have_attribute("aria-label", "Enter focus view")
+    button.tap()
+    expect(button).to_have_attribute("aria-label", "Exit focus view")
+    expect(page.locator("#scrub")).to_have_value("530")
+    assert page.locator(".viewport").bounding_box()["height"] > height
+    button.tap()
+    expect(button).to_have_attribute("aria-label", "Enter focus view")
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", help="Path to an installed Chrome or Chromium binary")
@@ -310,6 +325,9 @@ def main():
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(url)
         check_narrow_layout(mobile)
+        mobile.add_init_script("Object.defineProperty(document, 'fullscreenEnabled', { value: false })")
+        mobile.goto(args.preview.resolve().as_uri())
+        check_focus_view(mobile)
         assert not errors, errors
     print("Overview geometry, energy marks, carrier handoff and timing, tooltips, reaction interface, endpoint, and mobile layout passed.")
 
