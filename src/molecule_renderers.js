@@ -38,6 +38,13 @@ function ballRadius(atom, scale) {
   return atom.element === "H" ? Math.max(3.6, 5.6 * scale) : (atoms[atom.element] ?? atoms.C)[1] * scale;
 }
 
+function ballChargeInk(fill, reacts) {
+  const brightness = reacts ? 1.24 : .86;
+  const channels = [1, 3, 5].map(index =>
+    Math.min(255, Math.round(parseInt(fill.slice(index, index + 2), 16) * brightness)));
+  return `rgb(${channels.join(", ")})`;
+}
+
 function drawChargeGlow(x, y, radius, color, amount) {
   if (amount <= .001) return;
   const edge = radius * lerp(.18, .89, amount);
@@ -131,22 +138,17 @@ function drawBallAndStick(scene, highlights = [], electronFlow = []) {
     ctx.globalAlpha *= opacity;
     dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
     dot(x, y, r, fill);
-    if (active && charge) drawChargeGlow(x, y, r, "#ffab44", active.glow);
+    if (active && charge) drawChargeGlow(x, y, r, charge.endsWith("+") ? "#237ceb" : "#ffab44", active.glow);
     if (cue) drawChargeGlow(x, y, r, cue.kind === "acceptor" ? "#80bfff" : "#ffac4b", cue.amount);
     const formal = proton || !hydrogen ? charge : "";
     if (formal || cue) {
-      const reacts = changingCharge(scene.step, id);
-      const phosphateOxygen = atom.element === "O" && bonds.some(bond =>
-        bond.order > .5 && (bond.a === id && positions.get(bond.b).element === "P"
-          || bond.b === id && positions.get(bond.a).element === "P"));
-      const spectator = hydrogen ? ink.H : protein || phosphateOxygen ? "#4c403d" : ink[atom.element] ?? "#343634";
-      const color = reacts && !hydrogen ? mixWithPaper(fill, .72) : spectator;
+      const color = ballChargeInk(fill, !hydrogen && changingCharge(scene.step, id));
       if (formal && (!cue || formal === cue.sign || cue.amount < .12)) {
         drawLettering(formal, x, y, r * 1.58, r * 1.68, color, scale, false);
       } else if (cue) {
         ctx.globalAlpha *= cue.amount;
         const partial = cue.sign.startsWith("δ");
-        const siteInk = partial ? cue.kind === "acceptor" ? "#173d60" : "#54260f" : mixWithPaper(fill, .72);
+        const siteInk = partial ? cue.kind === "acceptor" ? "#173d60" : "#54260f" : ballChargeInk(fill, true);
         drawLettering(cue.sign, x, y, r * 1.61, r * (partial ? 1.18 : 1.68), siteInk, scale, false);
       }
     }

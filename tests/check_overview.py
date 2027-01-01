@@ -268,14 +268,10 @@ def check_electron_flow(page):
     expect(caption).to_be_visible()
     expect(caption.locator("strong")).to_have_text("Reactants")
     page.evaluate("seekProgress(.14)")
-    flow = page.locator("#show-electron-flow")
-    expect(flow).not_to_be_checked()
+    expect(page.locator("#show-electron-flow")).to_have_count(0)
+    assert page.evaluate("!nucleophilicAttackEnabled")
     assert not page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
 
-    page.locator("#settings-open").click()
-    page.locator("#representation-options > summary").click()
-    flow.check()
-    page.locator("#settings-close").click()
     assert page.evaluate("""() => {
       const sample = progress => {
         const panel = {left: 0, width: 0, baseline: 0, atomScale: 1, centerX: 0, energyScale: 0, proteinShift: 0};
@@ -294,10 +290,6 @@ def check_electron_flow(page):
         && early.bonds.get(outgoing).reach > late.bonds.get(outgoing).reach
         && late.sites.has('moveP') && product.bonds.size === 0 && product.sites.size === 0;
     }""")
-    assert not page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
-    page.locator("#settings-open").click()
-    flow.uncheck()
-    page.locator("#settings-close").click()
 
     geometry = page.evaluate("""() => {
       const step = current();
@@ -312,7 +304,7 @@ def check_electron_flow(page):
           adduct.bonds.some(bond => bond.b === 'relayH' && bond.a === 'scarbonyl' && bond.order === 1),
         curved: hydrogen(transit).y > Math.max(hydrogen(adduct).y, hydrogen(product).y) + 15,
         hasPreattackBond: electronBondReplacements(flow).has(bondKey('sc1', 'hydride')),
-        warmerGlowGrows: flow[0].glow > activeElectronFlow(sampleReactionScene(step, panel, .247))[0].glow,
+        chargeGlowGrows: flow[0].glow > activeElectronFlow(sampleReactionScene(step, panel, .247))[0].glow,
         noHydrideBondsInTransit: transit.bonds.every(bond => bond.order === 0 ||
           (bond.a !== 'hydride' && bond.b !== 'hydride')),
         sameSize: ballRadius(hydrogen(adduct), 1) === ballRadius(adduct.positions.get('releasedH'), 1),

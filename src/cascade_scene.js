@@ -322,7 +322,7 @@ function drawStation(station, time) {
     return;
   }
   const animating = active && time >= reaction.start && time < reaction.completedAt;
-  if (animating) visible.reactivity = reactivityCues(visible, ui["show-electron-flow"].checked);
+  if (animating) visible.reactivity = reactivityCues(visible, nucleophilicAttackEnabled);
   const electronFlow = animating ? activeElectronFlow(visible) : [];
   paint(visible, { labels: active && time >= reaction.start, electronFlow });
   if (animating) {

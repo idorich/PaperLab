@@ -1,3 +1,6 @@
+// Retain the overlay for future iterations. The display settings do not expose it.
+const nucleophilicAttackEnabled = false;
+
 function frameBondOrder(frame, key) {
   return frame.bonds.find(([a, b]) => bondKey(a, b) === key)?.[2] ?? 0;
 }
