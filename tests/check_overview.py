@@ -263,9 +263,11 @@ def check_molecule_tooltips(page):
 
 
 def check_electron_flow(page):
-    page.evaluate("selectStep(5); seekProgress(.14)")
+    page.evaluate("selectStep(5)")
     caption = page.locator("#mechanism-caption")
     expect(caption).to_be_visible()
+    expect(caption.locator("strong")).to_have_text("Reactants")
+    page.evaluate("seekProgress(.14)")
     flow = page.locator("#show-electron-flow")
     expect(flow).not_to_be_checked()
     assert not page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
@@ -279,6 +281,27 @@ def check_electron_flow(page):
     flow.uncheck()
     page.locator("#settings-close").click()
 
+    geometry = page.evaluate("""() => {
+      const step = current();
+      const panel = { left: 0, width: 0, baseline: 0, atomScale: 1, centerX: 0, energyScale: 0, proteinShift: 0 };
+      const adduct = sampleReactionScene(step, panel, .27);
+      const transit = sampleReactionScene(step, panel, .40);
+      const product = sampleReactionScene(step, panel, .53);
+      const hydrogen = scene => scene.positions.get('hydride');
+      const flow = activeElectronFlow(adduct, false);
+      return {
+        displayedOH: adduct.positions.get('relayH').opacity === 1 &&
+          adduct.bonds.some(bond => bond.b === 'relayH' && bond.a === 'scarbonyl' && bond.order === 1),
+        curved: hydrogen(transit).y > Math.max(hydrogen(adduct).y, hydrogen(product).y) + 15,
+        hasPreattackBond: electronBondReplacements(flow).has(bondKey('sc1', 'hydride')),
+        noHydrideBondsInTransit: transit.bonds.every(bond => bond.order === 0 ||
+          (bond.a !== 'hydride' && bond.b !== 'hydride')),
+        sameSize: ballRadius(hydrogen(adduct), 1) === ballRadius(adduct.positions.get('releasedH'), 1),
+        spectatorCharge: !changingCharge(step, 'p3b') && changingCharge(step, 'cyS'),
+      };
+    }""")
+    assert all(geometry.values()), geometry
+
     for view in ("balls", "skeletal", "shapes"):
         page.locator("#molecule-view").evaluate("""(select, view) => {
           select.value = view;
@@ -291,6 +314,8 @@ def check_electron_flow(page):
       select.value = 'auto';
       select.dispatchEvent(new Event('change'));
     }""")
+    assert page.evaluate("atomHitAreas.some(hit => hit.id === 'nn1' && hit.description.includes('Charge +'))")
+    page.evaluate("seekProgress(.49)")
     assert page.evaluate("atomHitAreas.some(hit => hit.id === 'nn1' && hit.description.includes('Charge +'))")
     page.evaluate("seekProgress(.53)")
     assert page.evaluate("atomHitAreas.some(hit => hit.id === 'nn1' && !hit.description.includes('Charge +'))")

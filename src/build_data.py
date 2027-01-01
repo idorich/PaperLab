@@ -140,8 +140,8 @@ def transfer_frames(pfk):
 def gap_frames():
     rows = [
         (0, 175, 373, 255, 11, 548, -14, "Reactants", "G3P is oxidized while NAD⁺ is reduced. Inorganic phosphate is incorporated into the product."),
-        (.27, 209, 340, 229, 0, 483, -13, "Cysteine adds", "Cysteine sulfur bonds to C1 of G3P. The C=O π pair moves onto oxygen, and a proton relay gives the hemithioacetal’s OH."),
-        (.53, 227, 293, 247, 0, 438, -13, "NADH and thioester form", "The pair forms a new C–H bond at C4. The ring rearranges as NAD⁺ is reduced to NADH. G3P’s C1 is oxidized, reforming C=O in a thioester."),
+        (.27, 209, 340, 229, 0, 483, -13, "Cysteine adds", "Sulfur bonds to C1 of G3P. The C=O π pair moves onto oxygen, and a catalytic histidine relays a proton to give the hemithioacetal’s OH."),
+        (.53, 227, 293, 247, 0, 438, -13, "NADH and thioester form", "The pair makes a new C–H bond at C4 of NAD⁺. The ring becomes NADH, and C=O reforms on the substrate to make a thioester."),
         (.76, 218, 322, 238, 18, 262, 41, "Phosphate attacks", "An oxygen of inorganic phosphate attacks the thioester carbonyl. The separate H⁺ shows net proton release through the buffer."),
         (1, 182, 376, 273, -14, 182 + DIAGONAL + BOND, 12, "Products", "C=O reforms as the C–S bond breaks. 1,3-BPG and NADH leave, and cysteine is regenerated."),
     ]
@@ -164,9 +164,12 @@ def gap_frames():
         }, [("S", "cb"), ("cb", "ca")])
         if index in {1, 2, 3}:
             scene.bond("sc1", "cyS")
-        hx, hy = [(sx + 18, 2), (sx + 4, 18)][index] if index < 2 else (nx - 17, 1)
+        hx, hy = [(sx + 18, 2), (sx + 7, 24)][index] if index < 2 else (nx - 24, 8)
         scene.atoms["hydride"] = ["H", hx, hy, 9]
         scene.bond("sc1" if index < 2 else "nc4", "hydride")
+        scene.atoms["relayH"] = ["H", sx - 15, -36, 9] if index == 1 else ["H", 179, -65, 9]
+        if index == 1:
+            scene.bond("scarbonyl", "relayH")
         release_x, release_y = [(px - BOND - 12, py + 9), (px - BOND - 12, py + 9),
                                 (px - BOND - 12, py + 9), (214, 92), (272, 91)][index]
         scene.atoms["releasedH"] = ["H", release_x, release_y, 9]
@@ -180,6 +183,12 @@ def gap_frames():
         else:
             scene.label(release_x, release_y + 22, "H⁺ to solution")
         frame = scene.frame(t, title, note)
+        if index != 1:
+            frame["hiddenAtoms"] = ["relayH"]
+        if index == 1:
+            frame["arcs"] = {"relayH": [163, -46]}
+        if index == 2:
+            frame["arcs"] = {"hydride": [264, 56, 265, 29]}
         # Carry the incoming phosphate around the NADH fragment and then below cysteine.
         if index in {3, 4}:
             curve_x, curve_y = (0, 116) if index == 3 else (-38, 51)
@@ -195,15 +204,15 @@ def gap_frames():
         result.append(frame)
     # A playable midpoint lets the learner inspect the moving hydrogen and its pair.
     before, after = result[1:3]
-    start_bonds = {(a, b): order for a, b, order in before["bonds"]}
-    end_bonds = {(a, b): order for a, b, order in after["bonds"]}
     positions = {key: [atom[0], *[(a + b) / 2 for a, b in zip(atom[1:], after["atoms"][key][1:])]]
                  for key, atom in before["atoms"].items()}
-    bonds = [[a, b, (start_bonds.get((a, b), 0) + end_bonds.get((a, b), 0)) / 2]
-             for a, b in dict.fromkeys([*start_bonds, *end_bonds])]
+    positions["hydride"] = ["H", 250, 56, 9]
+    positions["relayH"] = after["atoms"]["relayH"]
+    bonds = [bond for bond in before["bonds"] if not {"hydride", "relayH"}.intersection(bond[:2])]
     result.insert(2, {"t": .40, "title": "Hydride in transit",
-                      "note": "The substrate’s C–H bond supplies both electrons. They travel with hydrogen as a hydride to C4 of NAD⁺.",
-                      "atoms": positions, "bonds": bonds, "labels": before["labels"]})
+                      "note": "The OH returns its proton to the enzyme. The C–H bond gives both electrons to the traveling hydrogen, a hydride (H⁻) headed to C4 of NAD⁺.",
+                      "atoms": positions, "bonds": bonds, "labels": before["labels"], "hiddenAtoms": ["relayH"],
+                      "arcs": {"hydride": [228, 50, 236, 56], "relayH": [163, -46]}})
     return result
 
 
@@ -285,9 +294,7 @@ def gap_notation(step):
             phosphate_notation(prefix, labels, orders)
         if t >= .76:
             labels["releasedH"] = "H⁺"
-        if .27 <= t < .53:
-            labels["scarbonyl"] = "OH"
-        if t == .76:
+        if t in {.40, .76}:
             labels["scarbonyl"] = "O⁻"
         if t < .53:
             labels["nn1"] = "N⁺"
@@ -331,6 +338,7 @@ def gap_visuals(step):
         glyph(phosphate, ["piP"], "circle", "P", "P", 10.5, "Inorganic phosphate"),
         backbone_art(cysteine, ["cyca", "cycb", "cyS"], "Catalytic cysteine", "C", width=3.6),
         glyph(["hydride"], ["hydride"], "circle", "H", "H", 6.7, "Transferring hydride"),
+        glyph(["relayH"], ["relayH"], "circle", "H", "H", 5.2, "Hydrogen relayed by catalytic histidine"),
         glyph(["releasedH"], ["releasedH"], "circle", "H", ["H" if frame["t"] < .76 else "H⁺"
             for frame in step["frames"]], 5.2, "Proton released to solution"),
     ]
@@ -392,6 +400,7 @@ def atom_names(step):
         "waterH1": "Hydrogen in the aldolase water relay", "waterH2": "Hydrogen in the aldolase water relay",
         "hydride": "Hydrogen transferred as hydride", "acidH": "Hydrogen supplied by the proton relay",
         "releasedH": "Hydrogen in net proton release to the buffer",
+        "relayH": "Hydrogen relayed by catalytic histidine",
         "hydroxylH": "Hydrogen relayed from O1 to O2",
         "nrib": "Rest of NAD⁺ / NADH · riboses, diphosphate and adenine",
         "carbonH": "Hydrogen abstracted from C2", "lysn": "Nitrogen ζ · lysine",

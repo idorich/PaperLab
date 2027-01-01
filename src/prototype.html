@@ -783,6 +783,10 @@ function validate(data) {
             && Array.isArray(point) && (point.length === 2 || point.length === 4) && point.every(finite)),
         "Invalid atom entry path in " + step.id + ".");
       }
+      if (frame.hiddenAtoms !== undefined) {
+        requireData(Array.isArray(frame.hiddenAtoms) && frame.hiddenAtoms.every(id => Object.hasOwn(frame.atoms, id)),
+          "Invalid hidden atom in " + step.id + ".");
+      }
       if (frame.notation !== undefined) {
         const notation = frame.notation;
         requireData(notation && typeof notation === "object" && !Array.isArray(notation)
@@ -1543,7 +1547,8 @@ function sampleReactionScene(step, panel, progress) {
   const { left, width, baseline, atomScale: scale, proteinShift } = panel;
   const offset = left + width / 2 - panel.centerX * scale;
   const [before, after, ratio] = framePair(step.frames, progress);
-  const selected = ratio > .52 ? after : before;
+  const deposition = step.electronFlow?.find(flow => flow.redox && flow.via && after.t === flow.end && progress < flow.end);
+  const selected = ratio > .52 && !deposition ? after : before;
   const positions = new Map();
   for (const [id, from] of Object.entries(before.atoms)) {
     const to = after.atoms[id];
@@ -1557,10 +1562,12 @@ function sampleReactionScene(step, panel, progress) {
       element: from[0], x: offset + x * scale,
       y: baseline + y * scale + moleculeOffset(step, id, progress, panel.energyScale) + environment * proteinShift,
       z: lerp(from[3], to[3], ratio),
+      opacity: lerp(before.hiddenAtoms?.includes(id) ? 0 : 1, after.hiddenAtoms?.includes(id) ? 0 : 1, ratio),
       protein: Boolean(step.protein && id.startsWith(step.protein.prefix)),
     });
   }
-  const bonds = sampleReactionBonds(before, after, ratio);
+  const bondRatio = deposition ? intervalProgress(progress, Math.max(before.t, lerp(deposition.start, deposition.end, .77)), after.t) : ratio;
+  const bonds = sampleReactionBonds(before, after, bondRatio);
   let labels = selected.labels;
   if (before.labels?.length === after.labels?.length) {
     labels = labels?.map(([x, y, text, group], i) => [
@@ -1569,7 +1576,7 @@ function sampleReactionScene(step, panel, progress) {
     ]);
   }
   return { step, panel, progress, scale, offset, positions, bonds, labels: labels ?? [],
-    before, after, selected, ratio, frameIndex: step.frames.indexOf(selected) };
+    before, after, selected, ratio: bondRatio, frameIndex: step.frames.indexOf(selected) };
 }
 
 function drawSceneLabels(scene, view, coupledLabels = true) {
@@ -1606,24 +1613,25 @@ function drawSceneLabels(scene, view, coupledLabels = true) {
 function drawScene(step, panel) {
   const view = moleculeView();
   const scene = sampleReactionScene(step, panel, state.progress);
+  const electronFlow = activeElectronFlow(scene, ui["show-electron-flow"].checked);
   if (ui.ranges.checked) drawMoleculeRanges(step, panel, scene.offset);
   if (step.protein) {
     const proteinGlyph = sceneGlyphs(scene, view)?.find(glyph => glyph.members.includes(step.protein.anchor));
     drawProtein(step.protein, scene.positions.get(step.protein.anchor), panel, scene.scale,
       !proteinGlyph?.label);
   }
-  moleculeRenderers[view](scene);
+  moleculeRenderers[view](scene, [], electronFlow);
   registerTraceSites(scene, view, detailAtomTrack());
   drawAtomTrace(scene, view, detailAtomTrack());
   drawSceneLabels(scene, view);
-  drawElectronFlow(scene);
+  drawElectronFlow(scene, view, electronFlow);
 }
 
 function syncMechanismCaption(step, visible) {
   ui["mechanism-caption"].hidden = !visible || !step.explainMechanism;
   if (ui["mechanism-caption"].hidden) return;
   const [before, next] = framePair(step.frames, state.progress);
-  const frame = before.t === state.progress && state.progress > 0 ? before : next;
+  const frame = before.t === state.progress ? before : next;
   if (ui["mechanism-title"].textContent !== frame.title) ui["mechanism-title"].textContent = frame.title;
   if (ui["mechanism-note"].textContent !== frame.note) ui["mechanism-note"].textContent = frame.note;
 }

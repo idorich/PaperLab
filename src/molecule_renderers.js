@@ -15,13 +15,35 @@ function oxygenDescription(scene, id, atom) {
 }
 
 const chargeDigits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const reactiveCharges = new WeakMap();
 
-function atomCharge(scene, id) {
-  const text = scene.selected.notation?.labels?.[id];
+function atomCharge(frame, id) {
+  const text = frame.notation?.labels?.[id];
   const charge = text?.match(/([⁰¹²³⁴⁵⁶⁷⁸⁹]*)([⁺⁻])$/u);
   if (!charge) return "";
   const magnitude = [...charge[1]].map(digit => chargeDigits.indexOf(digit)).join("");
   return magnitude + (charge[2] === "⁺" ? "+" : "−");
+}
+
+function changingCharge(step, id) {
+  if (!reactiveCharges.has(step.frames)) {
+    const first = step.frames[0];
+    reactiveCharges.set(step.frames, new Set(Object.keys(first.atoms).filter(atom =>
+      step.frames.some(frame => atomCharge(frame, atom) !== atomCharge(first, atom)))));
+  }
+  return reactiveCharges.get(step.frames).has(id);
+}
+
+function ballRadius(atom, scale) {
+  return atom.element === "H" ? Math.max(3.6, 5.6 * scale) : (atoms[atom.element] ?? atoms.C)[1] * scale;
+}
+
+function drawChargeGlow(x, y, radius) {
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, radius * .87);
+  glow.addColorStop(0, "#d4e8ffb8");
+  glow.addColorStop(.44, "#bedbff73");
+  glow.addColorStop(1, "#bedbff00");
+  dot(x, y, radius * .87, glow);
 }
 
 function protonRadius(scale) {
@@ -56,14 +78,16 @@ function drawContextFragment(scene, id, atom) {
     description: atomDescription(scene, id, atom) });
 }
 
-function drawBallAndStick(scene, highlights = []) {
+function drawBallAndStick(scene, highlights = [], electronFlow = []) {
   const { positions, bonds, scale } = scene;
+  const replacements = electronBondReplacements(electronFlow);
   for (const highlight of highlights) {
     const halo = new Path2D();
     for (const id of highlight.members) {
       const atom = positions.get(id);
       const margin = scene.step.contextFragments?.includes(id) ? 19 : 6;
       const radius = ((atoms[atom.element] ?? atoms.C)[1] + margin) * scale;
+      if (atom.opacity !== undefined && atom.opacity < .15) continue;
       halo.moveTo(atom.x + radius, atom.y);
       halo.arc(atom.x, atom.y, radius, 0, Math.PI * 2);
       halo.closePath();
@@ -74,33 +98,50 @@ function drawBallAndStick(scene, highlights = []) {
   for (const { a, b, order } of bonds) {
     const from = positions.get(a);
     const to = positions.get(b);
-    drawBond(from, to, order, moleculeBondColor(from, to), scale);
+    const replacement = replacements.get(bondKey(a, b));
+    ctx.save();
+    ctx.globalAlpha *= Math.min(from.opacity ?? 1, to.opacity ?? 1);
+    if (replacement?.pi) {
+      const angle = Math.atan2(replacement.to.y - replacement.from.y, replacement.to.x - replacement.from.x);
+      const dx = -Math.sin(angle) * 2.65 * scale;
+      const dy = Math.cos(angle) * 2.65 * scale;
+      drawBond({ x: from.x + dx, y: from.y + dy }, { x: to.x + dx, y: to.y + dy }, 1,
+        moleculeBondColor(from, to), scale);
+    } else if (!replacement) {
+      drawBond(from, to, order, moleculeBondColor(from, to), scale);
+    }
+    ctx.restore();
   }
   const ordered = [...positions].sort((a, b) => a[1].z - b[1].z);
   for (const [id, atom] of ordered) {
+    const opacity = atom.opacity ?? 1;
+    if (opacity <= .002) continue;
     if (scene.step.contextFragments?.includes(id)) {
       drawContextFragment(scene, id, atom);
       continue;
     }
-    const [fill, radius] = atoms[atom.element] ?? atoms.C;
     const { x, y, protein } = atom;
-    const charge = atomCharge(scene, id);
-    const proton = atom.element === "H" && charge === "+";
-    const r = proton ? protonRadius(scale) : radius * scale;
-    if (proton) drawProton(x, y, scale);
-    else {
-      dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
-      dot(x, y, r, protein ? (proteinAtoms[atom.element] || "#81817d") : fill);
-      if (charge) {
-        const active = scene.step.electronFlow?.some(flow => flow.chargeSite === id &&
-          scene.progress >= flow.start - .08 && scene.progress < flow.end);
-        if (active) dot(x, y, r * .69, "#b6d2f55a", "#e5f0ff");
-        drawLettering(charge, x, y, r * 1.58, r * 1.68, "#fffaf0", scale);
-      }
+    const active = electronFlow.find(event => event.flow.chargeSite === id && scene.progress >= event.flow.start);
+    const chargedFrame = active ? scene.step.frames.findLast(frame => frame.t <= active.flow.start) : scene.selected;
+    const charge = atomCharge(chargedFrame, id);
+    const hydrogen = atom.element === "H";
+    const proton = hydrogen && charge === "+" && !bonds.some(bond => bond.order > .12 && (bond.a === id || bond.b === id));
+    const r = ballRadius(atom, scale);
+    const fill = hydrogen ? "#78b5a6" : protein ? proteinAtoms[atom.element] ?? "#81817d" : (atoms[atom.element] ?? atoms.C)[0];
+    ctx.save();
+    ctx.globalAlpha *= opacity;
+    dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
+    dot(x, y, r, fill);
+    if (active && charge) drawChargeGlow(x, y, r);
+    if (proton || (!hydrogen && charge)) {
+      const color = hydrogen ? ink.H : changingCharge(scene.step, id) ? "#fffaf0"
+        : protein ? "#464745" : ink[atom.element] ?? "#343634";
+      drawLettering(charge, x, y, r * 1.58, r * 1.68, color, scale);
     }
+    ctx.restore();
     const description = proton ? atomDescription(scene, id, atom) + " · Proton (H⁺)"
-      : charge ? atomDescription(scene, id, atom) + " · Charge " + charge : atomDescription(scene, id, atom);
-    atomHitAreas.push({ id, x, y, r, element: atom.element, description });
+      : charge && !hydrogen ? atomDescription(scene, id, atom) + " · Charge " + charge : atomDescription(scene, id, atom);
+    if (opacity > .15) atomHitAreas.push({ id, x, y, r, element: atom.element, description });
   }
 }
 
@@ -251,7 +292,7 @@ function drawSkeletal(scene, highlights = []) {
     const to = points.get(b);
     const side = order > 1 && order <= 2 ? ringSide(neighbors, points, a, b) : 0;
     for (const stroke of skeletalBondStrokes(from, to, order, side, scale)) {
-      ctx.globalAlpha = alpha * stroke.opacity;
+      ctx.globalAlpha = alpha * stroke.opacity * Math.min(from.opacity ?? 1, to.opacity ?? 1);
       ctx.lineCap = stroke.dashed ? "round" : "butt";
       ctx.setLineDash(stroke.dashed ? [2.3 * scale, 3.2 * scale] : []);
       line(stroke.a.x, stroke.a.y, stroke.b.x, stroke.b.y, moleculeBondColor(from, to), Math.max(1.2, 1.85 * scale));
@@ -260,6 +301,9 @@ function drawSkeletal(scene, highlights = []) {
   ctx.globalAlpha = alpha;
   ctx.setLineDash([]);
   for (const [id, atom] of points) {
+    const opacity = atom.opacity ?? 1;
+    if (opacity <= .002) continue;
+    ctx.globalAlpha = alpha * opacity;
     const proton = atom.element === "H" && atom.text === "H⁺";
     if (proton) drawProton(atom.x, atom.y, scale);
     else if (atom.text) {
@@ -267,7 +311,7 @@ function drawSkeletal(scene, highlights = []) {
       label(atom.text, atom.x, atom.y + .3, color, fontSize, "center", 750);
     }
     const r = proton ? protonRadius(scale) : atom.text ? Math.max(atom.halfWidth, atom.halfHeight) : Math.max(4, 4 * scale);
-    atomHitAreas.push({ id, x: atom.x, y: atom.y, r, element: atom.element, description: atomDescription(scene, id, atom) });
+    if (opacity > .15) atomHitAreas.push({ id, x: atom.x, y: atom.y, r, element: atom.element, description: atomDescription(scene, id, atom) });
   }
   ctx.restore();
 }
@@ -781,11 +825,11 @@ function drawMoleculeShapes(scene, highlights = []) {
     const center = spec.center.map(id => positions.get(id));
     const shape = Array.isArray(spec.shape) ? spec.shape[frameIndex] : spec.shape;
     const collapse = collapses[index];
-    const proton = spec.element === "H" && spec.members.length === 1 && atomCharge(scene, spec.members[0]) === "+";
+    const proton = spec.element === "H" && spec.members.length === 1 && atomCharge(scene.selected, spec.members[0]) === "+";
     const text = Array.isArray(spec.label) ? spec.label[frameIndex] : spec.label;
     return { spec: { ...spec, shape }, text: proton ? "+" : text, proton,
       collapse, face: collapse ? ringFace(collapse, scene) : null,
-      opacity: spec.members.reduce((amount, id) => Math.min(amount, visibility.get(id) ?? 1), 1),
+      opacity: spec.members.reduce((amount, id) => Math.min(amount, visibility.get(id) ?? 1, positions.get(id).opacity ?? 1), 1),
       radius: proton ? protonRadius(scale) : spec.size * scale, protein: center.every(atom => atom.protein),
       x: center.reduce((sum, atom) => sum + atom.x, 0) / center.length,
       y: center.reduce((sum, atom) => sum + atom.y, 0) / center.length };

@@ -195,7 +195,7 @@ function paintGhost(scene, view, opacity, highlights) {
 
 const familyHighlight = { halo: "#84a8786b", paper: "#ccdcbf" };
 
-function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghost = false, familyMembers } = {}) {
+function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghost = false, familyMembers, electronFlow = [] } = {}) {
   if (!scene.positions.size || opacity <= .002) return;
   const view = moleculeView();
   const count = atomHitAreas.length;
@@ -209,7 +209,7 @@ function drawCascadeMolecule(scene, mapping, { opacity = 1, labels = false, ghos
   else {
     ctx.save();
     ctx.globalAlpha *= opacity;
-    moleculeRenderers[view](scene, highlights);
+    moleculeRenderers[view](scene, highlights, electronFlow);
     if (labels) drawSceneLabels(scene, view, false);
     ctx.restore();
   }
@@ -321,8 +321,10 @@ function drawStation(station, time) {
     paint(retained, { labels: true });
     return;
   }
-  paint(visible, { labels: active && time >= reaction.start });
-  if (active && time >= reaction.start && time < reaction.completedAt) drawElectronFlow(visible);
+  const animating = active && time >= reaction.start && time < reaction.completedAt;
+  const electronFlow = animating ? activeElectronFlow(visible, ui["show-electron-flow"].checked) : [];
+  paint(visible, { labels: active && time >= reaction.start, electronFlow });
+  if (animating) drawElectronFlow(visible, moleculeView(), electronFlow);
 }
 
 function prepareHandoff(move, stations) {
