@@ -144,9 +144,9 @@ def check_reaction_endpoint(page):
     expect(page.locator("#position")).to_have_text("100%")
     expect(page.locator("#frame-title")).to_have_text("Products")
     scrub.press("ArrowLeft")
-    expect(scrub).to_have_value("999")
-    expect(scrub).to_have_attribute("aria-valuetext", "99%")
-    expect(page.locator("#position")).to_have_text("99%")
+    expect(scrub).to_have_value("760")
+    expect(scrub).to_have_attribute("aria-valuetext", "Phosphate attacks · 76%")
+    expect(page.locator("#position")).to_have_text("76%")
     page.evaluate("seekProgress(.9999)")
     expect(scrub).to_have_value("999")
     expect(page.locator("#frame-title")).to_have_text("Phosphate attacks")
@@ -165,6 +165,116 @@ def check_toolbar_help(page):
     expect(page.locator("#overview-energy")).to_have_attribute("aria-pressed", "true")
     page.locator("#overview-energy").click()
     expect(page.locator("#overview-energy")).to_have_attribute("aria-pressed", "false")
+
+
+def check_overview_shortcuts(page):
+    page.evaluate("seekOverview(0)")
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate("overview.time === overview.timeline.reactions[1].start")
+    page.keyboard.press("ArrowLeft")
+    assert page.evaluate("overview.time === 0")
+
+    bounds = page.locator("#overview-progress").bounding_box()
+    x = page.evaluate("""() => {
+      const { left, width } = mapUI['overview-keyframes'].getBoundingClientRect();
+      const { start, completedAt } = overview.timeline.reactions[5];
+      return left + width * (start + completedAt) / 2 / overview.timeline.duration;
+    }""")
+    page.mouse.move(x, bounds["y"] + bounds["height"] / 2)
+    group = page.locator("#overview-detail-frames")
+    expect(group).to_be_hidden()
+    expect(group).to_be_visible(timeout=2200)
+    frame = group.get_by_role("button", name="Hydride in transit · 40%")
+    frame.hover()
+    expect(page.locator("#control-tooltip")).to_have_text("Hydride in transit · 40%")
+    frame.click()
+    assert page.evaluate("pathwayPosition().index === 5 && pathwayPosition().progress === .40")
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate("pathwayPosition().progress === .53")
+    page.locator("#overview-stage").hover()
+    expect(group).to_be_hidden()
+
+    badge_states = page.evaluate("""() => {
+      const { joinedAt } = overview.timeline;
+      const at = joinedAt.get(5);
+      const badges = overview.layout.stations.slice(5).map(station => station.countBadge);
+      const colors = () => badges.map(badge => badge.hasAttribute('data-joined'));
+      seekOverview(at - 1);
+      const before = colors();
+      seekOverview(at + 1);
+      const joined = colors();
+      const pulse = badges.map(badge => badge.getAnimations().length > 0);
+      seekOverview(0);
+      return { before, joined, pulse, rewound: colors() };
+    }""")
+    assert badge_states == {"before": [False] * 5, "joined": [True] * 5,
+                            "pulse": [True, False, False, False, False], "rewound": [False] * 5}
+    assert page.evaluate("""() => {
+      const reactions = Array.from({ length: 6 }, () => ({ turns: 2 }));
+      const edges = [[0, 1], [1, 2], [1, 3], [2, 4], [3, 4], [4, 5]]
+        .map(([from, to]) => ({ from, to }));
+      const { convergence } = scheduleHandoffs(edges, reactions);
+      const batch = root => [...multiplicityBatch(root, edges, reactions, convergence)].join(',');
+      return batch(0) === '0,1' && batch(2) === '2' && batch(4) === '4,5';
+    }""")
+
+
+def check_quick_controls(page):
+    quick = page.locator("#quick-controls")
+    vertical = page.locator("#quick-speed-input")
+    horizontal = page.locator("#playback-speed")
+    page.locator("#overview-play").click(button="right")
+    expect(quick).to_be_visible()
+    assert vertical.evaluate("input => getComputedStyle(input).writingMode") == "vertical-lr"
+    vertical.fill("0.5")
+    expect(horizontal).to_have_value("0.5")
+    expect(vertical).to_have_attribute("aria-valuetext", "0.5×")
+    assert page.evaluate("""() => {
+      seekOverview(0);
+      const raf = requestAnimationFrame;
+      try {
+        requestAnimationFrame = () => 0;
+        overview.previousTime = 100;
+        playOverview(140);
+        return overview.time === 20;
+      } finally { requestAnimationFrame = raf; stopOverview(); }
+    }""")
+    page.keyboard.press("Escape")
+    expect(quick).to_be_hidden()
+
+    page.locator("#overview-toggle").click()
+    page.locator("#play").click(button="right")
+    expect(vertical).to_have_value("0.5")
+    assert page.evaluate("""() => {
+      selectStep(0);
+      const raf = requestAnimationFrame;
+      try {
+        requestAnimationFrame = () => 0;
+        playFrame(100);
+        playFrame(140);
+        return state.elapsed === 20;
+      } finally { requestAnimationFrame = raf; pause(); }
+    }""")
+    page.locator("#settings-open").click()
+    expect(quick).to_be_hidden()
+    page.locator("#playback-options > summary").click()
+    horizontal.fill("1")
+    expect(vertical).to_have_value("1")
+    page.locator("#playback-options > summary").click()
+    page.locator("#settings-close").click()
+
+    canvas = page.locator("#canvas").bounding_box()
+    atom = page.evaluate("atomHitAreas.find(hit => hit.id === 'sc1')")
+    page.mouse.click(canvas["x"] + atom["x"], canvas["y"] + atom["y"], button="right")
+    quick.get_by_role("button", name="Skeletal notation").click()
+    expect(page.locator("#molecule-view")).to_have_value("skeletal")
+    page.locator("#overview-toggle").click()
+    page.evaluate("seekOverview(0)")
+    canvas = page.locator("#overview-canvas").bounding_box()
+    atom = page.evaluate("overview.hits.find(hit => hit.id === 'sc1' && hit.origin?.startsWith('0/'))")
+    page.mouse.click(canvas["x"] + atom["x"] - page.evaluate("scroller.scrollLeft"), canvas["y"] + atom["y"], button="right")
+    quick.get_by_role("button", name="Automatic").click()
+    expect(page.locator("#molecule-view")).to_have_value("auto")
 
 
 def check_reaction_interface(page):
@@ -372,7 +482,8 @@ def check_illustrative_energy(page):
         while (traceY <= trace.bottom && !trace.hit(traceX, traceY)) traceY++;
         return { netSolid: dashes[C.net]?.length === 0,
           estimatedDashed: dashes[C.donor]?.length > 0 && dashes[C.acceptor]?.length > 0,
-          names, points: [[(rail.left + rail.right) / 2, (rail.top + rail.bottom) / 2],
+          names, softEdge: [rail.right + 24, rail.top + 5],
+          points: [[(rail.left + rail.right) / 2, (rail.top + rail.bottom) / 2],
             [legendBox.left + 6, (legendBox.top + legendBox.bottom) / 2], [traceX, traceY + 2]] };
       } finally { drawCurve = curve; boundedLabel = legend; }
     }""")
@@ -384,6 +495,9 @@ def check_illustrative_energy(page):
         page.mouse.move(canvas["x"] + x, canvas["y"] + y)
         expect(tip).to_contain_text("Illustrative range")
         expect(tip).to_contain_text("reference couple")
+    x, y = graph["softEdge"]
+    page.mouse.move(canvas["x"] + x, canvas["y"] + y)
+    assert tip.evaluate("tip => tip.hidden || !tip.textContent.includes('Illustrative range')")
     page.locator("#overview-toggle").click()
     assert page.evaluate("""() => {
       const station = overview.layout.stations[5];
@@ -432,6 +546,10 @@ def check_focus_view(page):
     assert page.locator(".viewport").bounding_box()["height"] > height
     button.tap()
     expect(button).to_have_attribute("aria-label", "Enter focus view")
+    page.keyboard.press("f")
+    expect(button).to_have_attribute("aria-label", "Exit focus view")
+    page.keyboard.press("f")
+    expect(button).to_have_attribute("aria-label", "Enter focus view")
 
 
 def check_short_landscape(page):
@@ -478,6 +596,8 @@ def main():
         check_carrier_timing(page)
         check_hexokinase_handoff(page)
         check_toolbar_help(page)
+        check_overview_shortcuts(page)
+        check_quick_controls(page)
         check_reaction_endpoint(page)
         check_reaction_interface(page)
         check_molecule_tooltips(page)

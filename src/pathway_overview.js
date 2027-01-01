@@ -1,5 +1,5 @@
 const overview = {
-  open: false, pin: null, hover: null, time: 0, elapsedAtStart: 0, started: 0,
+  open: false, pin: null, hover: null, time: 0, previousTime: null,
   animation: null, redraw: null, layout: null, timeline: null, hits: [], badgeTime: 0,
 };
 const mapUI = Object.fromEntries([
@@ -7,7 +7,7 @@ const mapUI = Object.fromEntries([
   "overview-atp", "overview-nadh", "overview-atp-breakdown", "overview-nadh-breakdown",
   "overview-energy", "overview-energy-values", "overview-illustrative-energy", "overview-source", "overview-options",
   "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations", "overview-sheets",
-  "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
+  "overview-timeline", "overview-progress", "overview-keyframes", "overview-detail-frames", "overview-stage", "upcoming-reactants", "overview-follow",
   "trace-note", "clear-trace", "highlight-carriers", "highlight-families",
 ].map(id => [id, byId(id)]));
 const mapData = () => state.data === builtIn ? builtIn.overview : null;
@@ -20,6 +20,8 @@ const ghostContext = ghostLayer.getContext("2d");
 const overviewEnvelopes = new WeakMap();
 const highlightedFamilies = new Set();
 let toolbarHelp = null;
+let detailTarget = null;
+let detailTimer = null;
 const familyLabels = {
   sugar: "Sugars and sugar phosphates", "organic-acid": "Organic acids and derivatives",
   nucleotide: "Nucleotides", "redox-cofactor": "Redox cofactors",
@@ -41,6 +43,7 @@ function configureOverview() {
   overview.pin = overview.hover = null;
   overview.timeline = null;
   overview.layout = null;
+  clearOverviewDetails();
   const families = new Set(Object.values(data?.metabolites ?? {}).map(metabolite => metabolite.family));
   mapUI["highlight-families"].replaceChildren(...[...families].map(family => {
     const input = node("input");
@@ -59,6 +62,8 @@ function showOverview(open, destination) {
   const position = overview.open && overview.timeline ? pathwayPosition() : null;
   pause();
   stopOverview();
+  clearOverviewDetails();
+  closeQuickControls();
   showToolbarHelp(null);
   overview.open = open;
   overview.hover = null;
@@ -99,7 +104,22 @@ function scheduleHandoffs(handoffs, pathwayReactions) {
   return { convergence, releases };
 }
 
+function multiplicityBatch(first, handoffs, reactions, convergence) {
+  const batch = new Set([first]);
+  let index = first;
+  while (true) {
+    const destinations = new Set(handoffs.filter(move => move.from === index).map(move => move.to));
+    if (destinations.size !== 1) break;
+    const [next] = destinations;
+    if (batch.has(next) || convergence.has(next) || reactions[next].turns !== reactions[first].turns) break;
+    batch.add(next);
+    index = next;
+  }
+  return batch;
+}
+
 function buildCascadeTimeline() {
+  clearOverviewDetails();
   const { handoffs, reactions: pathwayReactions } = mapData();
   const { convergence, releases } = scheduleHandoffs(handoffs, pathwayReactions);
   const rate = 2.15;
@@ -128,7 +148,14 @@ function buildCascadeTimeline() {
     }
     return reaction;
   });
-  overview.timeline = { segments, reactions, convergence, duration: time };
+  const joinedAt = new Map();
+  for (const segment of segments) {
+    for (const first of segment.joins ?? []) {
+      const time = lerp(segment.start, segment.end, .85);
+      for (const index of multiplicityBatch(first, handoffs, pathwayReactions, convergence)) joinedAt.set(index, time);
+    }
+  }
+  overview.timeline = { segments, reactions, convergence, joinedAt, duration: time };
   const markers = reactions.map(({ start, index }) => {
     const button = node("button", undefined, "overview-marker");
     button.type = "button";
@@ -141,10 +168,77 @@ function buildCascadeTimeline() {
   mapUI["overview-keyframes"].replaceChildren(...markers);
 }
 
+function clearOverviewDetails() {
+  clearTimeout(detailTimer);
+  detailTimer = null;
+  detailTarget = null;
+  const details = mapUI["overview-detail-frames"];
+  if (details.contains(tooltipTrigger)) hideControlTooltip();
+  details.hidden = true;
+  details.replaceChildren();
+}
+
+function revealOverviewDetails(index) {
+  const details = mapUI["overview-detail-frames"];
+  const { start, plan, rate } = overview.timeline.reactions[index];
+  const next = overview.timeline.reactions[index + 1]?.start ?? overview.timeline.duration;
+  const { frames, enzyme } = state.data.steps[index];
+  details.style.setProperty("--detail-start", `${start / overview.timeline.duration * 100}%`);
+  details.style.setProperty("--detail-end", `${(1 - next / overview.timeline.duration) * 100}%`);
+  details.setAttribute("aria-label", `${enzyme} keyframes`);
+  details.replaceChildren(...frames.map((frame, offset) => {
+    const time = start + timeAtProgress(plan, frame.t) / rate;
+    const marker = node("button", undefined, "overview-detail-marker");
+    marker.type = "button";
+    marker.dataset.time = time;
+    marker.dataset.tooltip = keyframeTooltip(frame, offset);
+    marker.setAttribute("aria-label", marker.dataset.tooltip);
+    marker.style.left = `${time / overview.timeline.duration * 100}%`;
+    marker.addEventListener("click", () => { stopOverview(); seekOverview(time); });
+    return marker;
+  }));
+  details.hidden = false;
+  syncOverviewDetails();
+}
+
+function syncOverviewDetails() {
+  for (const marker of mapUI["overview-detail-frames"].children) {
+    if (Math.abs(Number(marker.dataset.time) - overview.time) < .1) marker.setAttribute("aria-current", "step");
+    else marker.removeAttribute("aria-current");
+  }
+}
+
+function stepOverviewMarker(direction) {
+  if (!overview.timeline) return;
+  const times = overview.timeline.reactions.map(reaction => reaction.start);
+  times.push(...[...mapUI["overview-detail-frames"].children].map(marker => Number(marker.dataset.time)), overview.timeline.duration);
+  times.sort((a, b) => a - b);
+  const next = direction > 0 ? times.find(time => time > overview.time + .1)
+    : times.findLast(time => time < overview.time - .1);
+  if (next === undefined) return;
+  stopOverview();
+  seekOverview(next);
+}
+
+const overviewTimeline = mapUI["overview-timeline"];
+overviewTimeline.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch" || event.buttons || !overview.timeline
+    || event.target.closest(".overview-detail-marker")) return;
+  const bounds = mapUI["overview-keyframes"].getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+  const { index } = overview.timeline.reactions.findLast(reaction => reaction.start <= fraction * overview.timeline.duration);
+  if (index === detailTarget) return;
+  clearOverviewDetails();
+  detailTarget = index;
+  detailTimer = setTimeout(() => revealOverviewDetails(index), 1000);
+});
+overviewTimeline.addEventListener("pointerleave", clearOverviewDetails);
+
 function pathwayPosition() {
   const { segments } = overview.timeline;
   const clip = segments.find(item => overview.time < item.end) ?? segments.at(-1);
-  const progress = clip.moves ? 1 : progressAtTime(clip.plan, (overview.time - clip.start) * clip.rate);
+  const sampled = clip.moves ? 1 : progressAtTime(clip.plan, (overview.time - clip.start) * clip.rate);
+  const progress = state.data.steps[clip.index].frames.find(frame => Math.abs(frame.t - sampled) < 1e-9)?.t ?? sampled;
   return { index: clip.index, progress, clip };
 }
 
@@ -427,6 +521,7 @@ function syncOverview() {
     syncStationBadge(stations[i], data);
   }
   syncMultiplicityPulse(stations);
+  syncOverviewDetails();
 }
 
 const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -452,10 +547,18 @@ function updateCarrierTally(id, name, made, used) {
 
 function syncMultiplicityPulse(stations) {
   const crosses = time => overview.badgeTime < time && overview.time >= time && overview.time - time < 650;
+  const rewound = time => overview.badgeTime >= time && overview.time < time;
+  for (const [index, joinedAt] of overview.timeline.joinedAt) {
+    const badge = stations[index].countBadge;
+    if (rewound(joinedAt)) badge?.getAnimations().forEach(animation => animation.cancel());
+    badge?.toggleAttribute("data-joined", overview.time >= joinedAt);
+  }
   for (const clip of overview.timeline.segments) {
     if (!clip.moves) continue;
     const joinTime = lerp(clip.start, clip.end, .85);
-    for (const index of clip.joins) stations[index].countBadge?.toggleAttribute("data-joined", overview.time >= joinTime);
+    if (rewound(clip.start)) {
+      for (const index of clip.splits) stations[index].countBadge?.getAnimations().forEach(animation => animation.cancel());
+    }
     const joined = crosses(joinTime) ? clip.joins : [];
     const split = crosses(clip.start) ? clip.splits : [];
     for (const index of [...joined, ...split]) {
@@ -481,11 +584,14 @@ function seekOverview(time) {
 function stopOverview() {
   if (overview.animation !== null) cancelAnimationFrame(overview.animation);
   overview.animation = null;
+  overview.previousTime = null;
   mapUI["overview-play"].textContent = "Play pathway";
 }
 
 function playOverview(now) {
-  overview.time = Math.min(overview.timeline.duration, overview.elapsedAtStart + now - overview.started);
+  const elapsed = overview.previousTime === null ? 0 : Math.min(50, now - overview.previousTime);
+  overview.previousTime = now;
+  overview.time = Math.min(overview.timeline.duration, overview.time + elapsed * playbackSpeed);
   moveCamera(false);
   drawCascade();
   syncOverview();
@@ -596,8 +702,6 @@ mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.
 mapUI["overview-play"].addEventListener("click", () => {
   if (overview.animation !== null) { stopOverview(); return; }
   if (overview.time >= overview.timeline.duration) seekOverview(0);
-  overview.elapsedAtStart = overview.time;
-  overview.started = performance.now();
   mapUI["overview-play"].textContent = "Pause pathway";
   overview.animation = requestAnimationFrame(playOverview);
 });
@@ -676,6 +780,6 @@ scroller.addEventListener("wheel", event => {
   event.preventDefault();
 }, { passive: false });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinAtom(null);
+  if (!event.defaultPrevented && event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinAtom(null);
 });
 new ResizeObserver(layoutOverview).observe(scroller);

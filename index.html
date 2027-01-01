@@ -207,6 +207,20 @@
   .term strong { font: 600 13px ui-monospace, monospace; }
   .term .down { color: #a25130; }
   .term .up { color: #315eab; }
+  .speed-setting { margin-top: 13px; }
+  .speed-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .speed-heading output { font-variant-numeric: tabular-nums; font-weight: 670; color: var(--mint); }
+  input[data-playback-speed] { accent-color: var(--mint); cursor: pointer; }
+  .speed-setting input { display: block; width: 100%; margin: 5px 0 0; }
+  .quick-controls { position: fixed; z-index: 9; padding: 10px; border-radius: 5px;
+    background: var(--surface) var(--grain-cut); box-shadow: var(--sheet-shadow); }
+  .quick-speed { display: grid; justify-items: center; gap: 5px; font-size: 13px; }
+  .quick-speed output { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mint); }
+  .quick-speed input { writing-mode: vertical-lr; direction: rtl; width: 24px; height: 108px; margin: 3px 0; }
+  .quick-representation { display: grid; gap: 4px; }
+  .quick-representation strong { padding: 0 6px 4px; font-size: 13px; }
+  .quick-representation button { padding: 6px 9px; text-align: left; }
+  .quick-representation button[aria-pressed="true"] { background-color: var(--mint-paper); }
   .sources,.format-help { font-size: 12px; color: var(--muted); margin-top: 12px; }
   .sources { display: grid; gap: 4px; }
   .format-help summary { cursor: pointer; width: max-content; }
@@ -334,8 +348,8 @@
   .station-count, .carrier-badge { display: grid; place-items: center; flex: none; position: relative;
     white-space: nowrap; line-height: 1; box-shadow: var(--cut-shadow); border: 0; background-image: var(--grain-cut); }
   .station-count { position: absolute; bottom: -23px; right: -23px; width: 47px; height: 47px; border-radius: 50%;
-    color: #355d3d; background-color: #e3e9d0; font-size: 21px; font-weight: 750; pointer-events: auto; }
-  .station-count:hover, .station-count[aria-pressed="true"] { background-color: #d3e0c2; }
+    color: #605e50; background-color: #eee8d7; font-size: 21px; font-weight: 750; pointer-events: auto; }
+  .station-count:hover, .station-count[aria-pressed="true"] { background-color: #e3dcc8; }
   .station-count[data-joined] { background-color: #b7d1a5; color: #274d32; }
   .carrier-badge { min-width: 46px; height: 36px; padding-inline: 8px; border-radius: 5px 7px 5px 6px;
     font-size: 13px; font-weight: 730; transition: background-color .22s ease, color .22s ease; }
@@ -348,7 +362,7 @@
   .overview-transport { min-height: 56px; box-shadow: 0 -2px 5px #493d2b17; }
   .overview-transport .primary { min-width: 115px; }
   .overview-stage { flex: 0 1 235px; font-size: 12px; font-weight: 650; }
-  .overview-timeline { flex: 1 1 150px; min-width: 135px; }
+  .overview-timeline { position: relative; flex: 1 1 150px; min-width: 135px; }
   .overview-timeline input { display: block; width: 100%; margin: 0; height: 21px; cursor: pointer; }
   .overview-keyframes { height: 10px; position: relative; margin-inline: calc(var(--thumb-size) / 2); }
   .overview-marker { position: absolute; top: 0; transform: translateX(-50%); width: 11px; height: 10px;
@@ -356,6 +370,16 @@
   .overview-marker::after { content: ""; display: block; margin-inline: auto; width: 2px; height: 6px;
     border-radius: 2px; background: #80928a; }
   .overview-marker[aria-current="step"]::after, .overview-marker:hover::after { background: var(--mint); width: 3px; }
+  .overview-detail-frames { position: absolute; inset: -8px calc(var(--thumb-size) / 2) auto;
+    height: 11px; pointer-events: none; }
+  .overview-detail-frames::before { content: ""; position: absolute; inset: 0 var(--detail-end) 0 var(--detail-start);
+    pointer-events: auto; }
+  .overview-detail-marker { position: absolute; top: 0; height: 11px; width: 9px; transform: translateX(-50%);
+    padding: 0; border: 0; border-radius: 2px; background: transparent; pointer-events: auto; }
+  .overview-detail-marker::after { content: ""; display: block; margin-inline: auto;
+    width: 2px; height: 5px; border-radius: 2px; background: #809d8c; }
+  .overview-detail-marker:hover::after, .overview-detail-marker[aria-current="step"]::after {
+    width: 3px; height: 8px; background: var(--mint); }
   .trace-note { color: #633e84; font-size: 12px; }
   @media (max-width: 750px) {
     .overview-toolbar, .overview-transport { padding-block: 6px; gap: 6px 8px; }
@@ -466,9 +490,10 @@
     <div class="overview-transport">
       <button class="button primary" id="overview-play" type="button">Play pathway</button>
       <button class="button" id="overview-restart" type="button" data-tooltip="Return to glucose">Restart</button>
-      <div class="overview-timeline">
+      <div class="overview-timeline" id="overview-timeline">
         <input type="range" id="overview-progress" min="0" max="10000" value="0" aria-label="Whole pathway progress">
         <div id="overview-keyframes" class="overview-keyframes" role="group" aria-label="Reaction start points"></div>
+        <div id="overview-detail-frames" class="overview-detail-frames" role="group" aria-label="Reaction keyframes" hidden></div>
       </div>
       <span id="overview-stage" class="overview-stage"></span>
       <span class="trace-note" id="trace-note" aria-live="polite"></span>
@@ -506,6 +531,16 @@
       </div>
     </div>
   </section>
+  <div class="quick-controls" id="quick-controls" hidden>
+    <div class="quick-speed" id="quick-speed" hidden>
+      <label for="quick-speed-input">Playback speed</label>
+      <input id="quick-speed-input" type="range" min="0.25" max="2" step="0.05" value="1" data-playback-speed>
+      <output for="quick-speed-input" data-speed-value>1×</output>
+    </div>
+    <div class="quick-representation" id="quick-representation" role="group" aria-label="Molecule view" hidden>
+      <strong>Molecule view</strong>
+    </div>
+  </div>
   <dialog class="drawer" id="pathway-drawer" aria-labelledby="pathway-title">
     <header class="drawer-head">
       <div><h2 id="pathway-title">Glycolysis</h2><p class="subtitle" id="subtitle">Glucose to pyruvate</p></div>
@@ -591,6 +626,12 @@
           </select>
           <small id="playback-help" hidden></small>
         </div>
+        <div class="speed-setting">
+          <div class="speed-heading">
+            <label for="playback-speed">Playback speed</label><output for="playback-speed" data-speed-value>1×</output>
+          </div>
+          <input id="playback-speed" type="range" min="0.25" max="2" step="0.05" value="1" data-playback-speed>
+        </div>
       </div>
     </details>
     <details class="settings-section" id="pathway-data-options">
@@ -638,7 +679,8 @@ const ui = Object.fromEntries([
   "app-title", "pathway-title", "subtitle", "load", "reset", "file", "message", "pathway", "enzyme", "equation",
   "delta", "overall-label", "overall", "compare-label", "compare", "terms-label", "terms-toggle", "ranges-label", "ranges", "atom-tooltip",
   "canvas", "transport", "prev", "play", "next", "timeline", "scrub", "keyframes", "position", "frame-title", "frame-note",
-  "playback-options", "playback-mode", "representation-options", "molecule-view", "energy-condition", "energy-condition-help",
+  "playback-options", "playback-mode", "playback-speed", "representation-options", "molecule-view", "energy-condition", "energy-condition-help",
+  "quick-controls", "quick-representation", "quick-speed", "quick-speed-input",
   "terms", "term-list", "legend", "sources", "reaction-list", "guide", "settings", "frame-info",
   "pathway-drawer", "pathway-open", "pathway-close", "settings-open", "settings-close",
   "reaction-nav", "previous-reaction", "next-reaction",
@@ -646,6 +688,7 @@ const ui = Object.fromEntries([
   "mechanism-caption", "mechanism-title", "mechanism-note",
 ].map(id => [id, byId(id)]));
 const state = { data: builtIn, index: 0, progress: 0, playback: null, previousTime: null, plan: null, elapsed: 0 };
+let playbackSpeed = 1;
 let ctx = ui.canvas.getContext("2d");
 const C = {
   text: "#263831", muted: "#54645b", net: "#222321",
@@ -1493,11 +1536,6 @@ function drawMoleculeRanges(step, panel, offset) {
     drawRangeMarker(markerX, start, end, color);
     const text = step.coupling?.illustration ? illustrativeEnergyHelp(step, value) : undefined;
     registerRangeTooltip(markerX, start, end, value, color, text);
-    if (text) {
-      energyHitAreas.push({ left: laneLeft - 4, right: laneRight + 4, top: Math.min(start, end) - 4,
-        bottom: Math.max(start, end) + 4, text, color, hit: (x, y) =>
-          Math.min(Math.abs(x - laneLeft), Math.abs(x - laneRight), Math.abs(y - start), Math.abs(y - end)) <= 4 });
-    }
   }
 }
 
@@ -3111,11 +3149,15 @@ function buildKeyframeMarkers(frames) {
     marker.type = "button";
     marker.dataset.progress = frame.t;
     marker.style.left = (frame.t * 100) + "%";
-    marker.dataset.tooltip = (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
+    marker.dataset.tooltip = keyframeTooltip(frame, index);
     marker.setAttribute("aria-label", marker.dataset.tooltip);
     marker.addEventListener("click", () => seekProgress(frame.t));
     return marker;
   }));
+}
+
+function keyframeTooltip(frame, index) {
+  return (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
 }
 
 function progressValue(progress, maximum) {
@@ -3213,7 +3255,7 @@ function playFrame(now) {
   }
   const sinceLastFrame = state.previousTime === null ? 0 : Math.min(50, now - state.previousTime);
   state.previousTime = now;
-  state.elapsed = Math.min(state.plan.duration, state.elapsed + sinceLastFrame);
+  state.elapsed = Math.min(state.plan.duration, state.elapsed + sinceLastFrame * playbackSpeed);
   const progress = progressAtTime(state.plan, state.elapsed);
   if (progress !== state.progress) {
     state.progress = progress;
@@ -3225,6 +3267,7 @@ function playFrame(now) {
 
 function stepFrame(direction) {
   const frames = current().frames;
+  if (!frames) return;
   const epsilon = .0001;
   const frame = direction > 0 ? frames.find(f => f.t > state.progress + epsilon)
     : frames.findLast(f => f.t < state.progress - epsilon);
@@ -3343,7 +3386,7 @@ function syncFullscreenControl() {
   setControlHelp(fullscreenButton, label);
 }
 
-fullscreenButton.addEventListener("click", async () => {
+async function toggleFullscreen() {
   if (fullscreenElement()) {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     if (exit) await exit.call(document);
@@ -3359,7 +3402,8 @@ fullscreenButton.addEventListener("click", async () => {
     document.body.classList.toggle("focus-view");
     syncFullscreenControl();
   }
-});
+}
+fullscreenButton.addEventListener("click", toggleFullscreen);
 document.addEventListener("fullscreenchange", syncFullscreenControl);
 document.addEventListener("webkitfullscreenchange", syncFullscreenControl);
 syncFullscreenControl();
@@ -3386,6 +3430,12 @@ document.addEventListener("click", event => {
   if (!ui["frame-info"].contains(event.target)) ui["frame-info"].open = false;
 });
 document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing) return;
+  if (event.key === "Escape" && !ui["quick-controls"].hidden) {
+    closeQuickControls(true);
+    event.preventDefault();
+    return;
+  }
   if (event.key === "Escape" && tooltipTrigger) {
     hideControlTooltip();
     event.preventDefault();
@@ -3398,6 +3448,18 @@ document.addEventListener("keydown", event => {
       && document.body.classList.contains("focus-view")) {
     document.body.classList.remove("focus-view");
     syncFullscreenControl();
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || document.querySelector("dialog[open]")
+    || event.target.closest?.("[contenteditable], textarea, select, .quick-controls")
+    || event.target.matches?.('input:not(#scrub):not(#overview-progress)')) return;
+  if (event.key.toLowerCase() === "f") {
+    if (!event.repeat) toggleFullscreen();
+    event.preventDefault();
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const direction = event.key === "ArrowRight" ? 1 : -1;
+    if (overview.open) stepOverviewMarker(direction);
+    else stepFrame(direction);
+    event.preventDefault();
   }
 });
 function centerOf(points) {
@@ -3835,7 +3897,7 @@ function drawHandoff(move, clip, left, right) {
 }
 
 const overview = {
-  open: false, pin: null, hover: null, time: 0, elapsedAtStart: 0, started: 0,
+  open: false, pin: null, hover: null, time: 0, previousTime: null,
   animation: null, redraw: null, layout: null, timeline: null, hits: [], badgeTime: 0,
 };
 const mapUI = Object.fromEntries([
@@ -3843,7 +3905,7 @@ const mapUI = Object.fromEntries([
   "overview-atp", "overview-nadh", "overview-atp-breakdown", "overview-nadh-breakdown",
   "overview-energy", "overview-energy-values", "overview-illustrative-energy", "overview-source", "overview-options",
   "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations", "overview-sheets",
-  "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
+  "overview-timeline", "overview-progress", "overview-keyframes", "overview-detail-frames", "overview-stage", "upcoming-reactants", "overview-follow",
   "trace-note", "clear-trace", "highlight-carriers", "highlight-families",
 ].map(id => [id, byId(id)]));
 const mapData = () => state.data === builtIn ? builtIn.overview : null;
@@ -3856,6 +3918,8 @@ const ghostContext = ghostLayer.getContext("2d");
 const overviewEnvelopes = new WeakMap();
 const highlightedFamilies = new Set();
 let toolbarHelp = null;
+let detailTarget = null;
+let detailTimer = null;
 const familyLabels = {
   sugar: "Sugars and sugar phosphates", "organic-acid": "Organic acids and derivatives",
   nucleotide: "Nucleotides", "redox-cofactor": "Redox cofactors",
@@ -3877,6 +3941,7 @@ function configureOverview() {
   overview.pin = overview.hover = null;
   overview.timeline = null;
   overview.layout = null;
+  clearOverviewDetails();
   const families = new Set(Object.values(data?.metabolites ?? {}).map(metabolite => metabolite.family));
   mapUI["highlight-families"].replaceChildren(...[...families].map(family => {
     const input = node("input");
@@ -3895,6 +3960,8 @@ function showOverview(open, destination) {
   const position = overview.open && overview.timeline ? pathwayPosition() : null;
   pause();
   stopOverview();
+  clearOverviewDetails();
+  closeQuickControls();
   showToolbarHelp(null);
   overview.open = open;
   overview.hover = null;
@@ -3935,7 +4002,22 @@ function scheduleHandoffs(handoffs, pathwayReactions) {
   return { convergence, releases };
 }
 
+function multiplicityBatch(first, handoffs, reactions, convergence) {
+  const batch = new Set([first]);
+  let index = first;
+  while (true) {
+    const destinations = new Set(handoffs.filter(move => move.from === index).map(move => move.to));
+    if (destinations.size !== 1) break;
+    const [next] = destinations;
+    if (batch.has(next) || convergence.has(next) || reactions[next].turns !== reactions[first].turns) break;
+    batch.add(next);
+    index = next;
+  }
+  return batch;
+}
+
 function buildCascadeTimeline() {
+  clearOverviewDetails();
   const { handoffs, reactions: pathwayReactions } = mapData();
   const { convergence, releases } = scheduleHandoffs(handoffs, pathwayReactions);
   const rate = 2.15;
@@ -3964,7 +4046,14 @@ function buildCascadeTimeline() {
     }
     return reaction;
   });
-  overview.timeline = { segments, reactions, convergence, duration: time };
+  const joinedAt = new Map();
+  for (const segment of segments) {
+    for (const first of segment.joins ?? []) {
+      const time = lerp(segment.start, segment.end, .85);
+      for (const index of multiplicityBatch(first, handoffs, pathwayReactions, convergence)) joinedAt.set(index, time);
+    }
+  }
+  overview.timeline = { segments, reactions, convergence, joinedAt, duration: time };
   const markers = reactions.map(({ start, index }) => {
     const button = node("button", undefined, "overview-marker");
     button.type = "button";
@@ -3977,10 +4066,77 @@ function buildCascadeTimeline() {
   mapUI["overview-keyframes"].replaceChildren(...markers);
 }
 
+function clearOverviewDetails() {
+  clearTimeout(detailTimer);
+  detailTimer = null;
+  detailTarget = null;
+  const details = mapUI["overview-detail-frames"];
+  if (details.contains(tooltipTrigger)) hideControlTooltip();
+  details.hidden = true;
+  details.replaceChildren();
+}
+
+function revealOverviewDetails(index) {
+  const details = mapUI["overview-detail-frames"];
+  const { start, plan, rate } = overview.timeline.reactions[index];
+  const next = overview.timeline.reactions[index + 1]?.start ?? overview.timeline.duration;
+  const { frames, enzyme } = state.data.steps[index];
+  details.style.setProperty("--detail-start", `${start / overview.timeline.duration * 100}%`);
+  details.style.setProperty("--detail-end", `${(1 - next / overview.timeline.duration) * 100}%`);
+  details.setAttribute("aria-label", `${enzyme} keyframes`);
+  details.replaceChildren(...frames.map((frame, offset) => {
+    const time = start + timeAtProgress(plan, frame.t) / rate;
+    const marker = node("button", undefined, "overview-detail-marker");
+    marker.type = "button";
+    marker.dataset.time = time;
+    marker.dataset.tooltip = keyframeTooltip(frame, offset);
+    marker.setAttribute("aria-label", marker.dataset.tooltip);
+    marker.style.left = `${time / overview.timeline.duration * 100}%`;
+    marker.addEventListener("click", () => { stopOverview(); seekOverview(time); });
+    return marker;
+  }));
+  details.hidden = false;
+  syncOverviewDetails();
+}
+
+function syncOverviewDetails() {
+  for (const marker of mapUI["overview-detail-frames"].children) {
+    if (Math.abs(Number(marker.dataset.time) - overview.time) < .1) marker.setAttribute("aria-current", "step");
+    else marker.removeAttribute("aria-current");
+  }
+}
+
+function stepOverviewMarker(direction) {
+  if (!overview.timeline) return;
+  const times = overview.timeline.reactions.map(reaction => reaction.start);
+  times.push(...[...mapUI["overview-detail-frames"].children].map(marker => Number(marker.dataset.time)), overview.timeline.duration);
+  times.sort((a, b) => a - b);
+  const next = direction > 0 ? times.find(time => time > overview.time + .1)
+    : times.findLast(time => time < overview.time - .1);
+  if (next === undefined) return;
+  stopOverview();
+  seekOverview(next);
+}
+
+const overviewTimeline = mapUI["overview-timeline"];
+overviewTimeline.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch" || event.buttons || !overview.timeline
+    || event.target.closest(".overview-detail-marker")) return;
+  const bounds = mapUI["overview-keyframes"].getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+  const { index } = overview.timeline.reactions.findLast(reaction => reaction.start <= fraction * overview.timeline.duration);
+  if (index === detailTarget) return;
+  clearOverviewDetails();
+  detailTarget = index;
+  detailTimer = setTimeout(() => revealOverviewDetails(index), 1000);
+});
+overviewTimeline.addEventListener("pointerleave", clearOverviewDetails);
+
 function pathwayPosition() {
   const { segments } = overview.timeline;
   const clip = segments.find(item => overview.time < item.end) ?? segments.at(-1);
-  const progress = clip.moves ? 1 : progressAtTime(clip.plan, (overview.time - clip.start) * clip.rate);
+  const sampled = clip.moves ? 1 : progressAtTime(clip.plan, (overview.time - clip.start) * clip.rate);
+  const progress = state.data.steps[clip.index].frames.find(frame => Math.abs(frame.t - sampled) < 1e-9)?.t ?? sampled;
   return { index: clip.index, progress, clip };
 }
 
@@ -4263,6 +4419,7 @@ function syncOverview() {
     syncStationBadge(stations[i], data);
   }
   syncMultiplicityPulse(stations);
+  syncOverviewDetails();
 }
 
 const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -4288,10 +4445,18 @@ function updateCarrierTally(id, name, made, used) {
 
 function syncMultiplicityPulse(stations) {
   const crosses = time => overview.badgeTime < time && overview.time >= time && overview.time - time < 650;
+  const rewound = time => overview.badgeTime >= time && overview.time < time;
+  for (const [index, joinedAt] of overview.timeline.joinedAt) {
+    const badge = stations[index].countBadge;
+    if (rewound(joinedAt)) badge?.getAnimations().forEach(animation => animation.cancel());
+    badge?.toggleAttribute("data-joined", overview.time >= joinedAt);
+  }
   for (const clip of overview.timeline.segments) {
     if (!clip.moves) continue;
     const joinTime = lerp(clip.start, clip.end, .85);
-    for (const index of clip.joins) stations[index].countBadge?.toggleAttribute("data-joined", overview.time >= joinTime);
+    if (rewound(clip.start)) {
+      for (const index of clip.splits) stations[index].countBadge?.getAnimations().forEach(animation => animation.cancel());
+    }
     const joined = crosses(joinTime) ? clip.joins : [];
     const split = crosses(clip.start) ? clip.splits : [];
     for (const index of [...joined, ...split]) {
@@ -4317,11 +4482,14 @@ function seekOverview(time) {
 function stopOverview() {
   if (overview.animation !== null) cancelAnimationFrame(overview.animation);
   overview.animation = null;
+  overview.previousTime = null;
   mapUI["overview-play"].textContent = "Play pathway";
 }
 
 function playOverview(now) {
-  overview.time = Math.min(overview.timeline.duration, overview.elapsedAtStart + now - overview.started);
+  const elapsed = overview.previousTime === null ? 0 : Math.min(50, now - overview.previousTime);
+  overview.previousTime = now;
+  overview.time = Math.min(overview.timeline.duration, overview.time + elapsed * playbackSpeed);
   moveCamera(false);
   drawCascade();
   syncOverview();
@@ -4432,8 +4600,6 @@ mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.
 mapUI["overview-play"].addEventListener("click", () => {
   if (overview.animation !== null) { stopOverview(); return; }
   if (overview.time >= overview.timeline.duration) seekOverview(0);
-  overview.elapsedAtStart = overview.time;
-  overview.started = performance.now();
   mapUI["overview-play"].textContent = "Pause pathway";
   overview.animation = requestAnimationFrame(playOverview);
 });
@@ -4512,9 +4678,109 @@ scroller.addEventListener("wheel", event => {
   event.preventDefault();
 }, { passive: false });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinAtom(null);
+  if (!event.defaultPrevented && event.key === "Escape" && overview.pin && !ui.settings.open && !ui["pathway-drawer"].open) pinAtom(null);
 });
 new ResizeObserver(layoutOverview).observe(scroller);
+
+const speedPreference = "paperlab.playback-speed";
+const speedInputs = [ui["playback-speed"], ui["quick-speed-input"]];
+const speedValues = document.querySelectorAll("[data-speed-value]");
+const quickControls = ui["quick-controls"];
+const representationControl = ui["molecule-view"];
+let quickTrigger = null;
+
+function setPlaybackSpeed(value) {
+  const speed = Number(value);
+  if (!finite(speed) || speed < Number(speedInputs[0].min) || speed > Number(speedInputs[0].max)) return;
+  playbackSpeed = speed;
+  const text = `${speed}×`;
+  for (const input of speedInputs) {
+    input.value = speed;
+    input.setAttribute("aria-valuetext", text);
+  }
+  for (const output of speedValues) output.value = text;
+}
+
+try { setPlaybackSpeed(localStorage.getItem(speedPreference) ?? 1); } catch { setPlaybackSpeed(1); }
+for (const input of speedInputs) {
+  input.addEventListener("input", () => {
+    setPlaybackSpeed(input.value);
+    try { localStorage.setItem(speedPreference, playbackSpeed); } catch { /* keep the session preference */ }
+  });
+}
+
+const quickRepresentations = [...representationControl.options].map(option => {
+  const button = node("button", option.value === "auto" ? "Automatic" : option.textContent, "button");
+  button.type = "button";
+  button.value = option.value;
+  button.addEventListener("click", () => {
+    representationControl.value = option.value;
+    representationControl.dispatchEvent(new Event("change"));
+    closeQuickControls();
+  });
+  return button;
+});
+ui["quick-representation"].append(...quickRepresentations);
+
+function closeQuickControls(restoreFocus = false) {
+  if (quickControls.hidden) return;
+  quickControls.hidden = true;
+  if (restoreFocus) quickTrigger?.focus({ preventScroll: true });
+  quickTrigger = null;
+}
+
+function openQuickControls(kind, x, y, trigger = null) {
+  hideControlTooltip();
+  ui["quick-speed"].hidden = kind !== "speed";
+  ui["quick-representation"].hidden = kind !== "representation";
+  quickControls.hidden = false;
+  quickTrigger = trigger;
+  const width = quickControls.offsetWidth;
+  const height = quickControls.offsetHeight;
+  const left = kind === "speed" ? x - width / 2 : x;
+  const top = y >= height + 12 ? y - height - 6 : y + 8;
+  quickControls.style.left = `${Math.max(6, Math.min(innerWidth - width - 6, left))}px`;
+  quickControls.style.top = `${Math.max(6, Math.min(innerHeight - height - 6, top))}px`;
+  if (kind === "speed") ui["quick-speed-input"].focus({ preventScroll: true });
+  else {
+    for (const button of quickRepresentations) {
+      button.setAttribute("aria-pressed", String(button.value === representationControl.value));
+    }
+    quickRepresentations.find(button => button.value === representationControl.value)?.focus({ preventScroll: true });
+  }
+}
+
+for (const button of [ui.play, mapUI["overview-play"]]) {
+  button.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    const { left, width, top } = button.getBoundingClientRect();
+    openQuickControls("speed", left + width / 2, top, button);
+  });
+}
+ui.canvas.addEventListener("contextmenu", event => {
+  const bounds = ui.canvas.getBoundingClientRect();
+  const previous = pointer;
+  pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  const hit = pointedAtom();
+  pointer = previous;
+  if (!hit?.id) return;
+  event.preventDefault();
+  pointer = null;
+  showAtomTooltip();
+  previewAtom(null);
+  openQuickControls("representation", event.clientX, event.clientY);
+});
+surface.addEventListener("contextmenu", event => {
+  if (!cascadeHit(event)?.id) return;
+  event.preventDefault();
+  showOverviewAtomTooltip(event, null);
+  previewAtom(null);
+  openQuickControls("representation", event.clientX, event.clientY);
+});
+document.addEventListener("pointerdown", event => {
+  if (!quickControls.contains(event.target)) closeQuickControls();
+});
+window.addEventListener("resize", () => closeQuickControls());
 
 for (const stock of Object.keys(paperGrainLevels)) {
   document.documentElement.style.setProperty(`--grain-${stock}`, `url(${cardstockTile(stock).toDataURL()})`);

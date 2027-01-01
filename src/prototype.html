@@ -207,6 +207,20 @@
   .term strong { font: 600 13px ui-monospace, monospace; }
   .term .down { color: #a25130; }
   .term .up { color: #315eab; }
+  .speed-setting { margin-top: 13px; }
+  .speed-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .speed-heading output { font-variant-numeric: tabular-nums; font-weight: 670; color: var(--mint); }
+  input[data-playback-speed] { accent-color: var(--mint); cursor: pointer; }
+  .speed-setting input { display: block; width: 100%; margin: 5px 0 0; }
+  .quick-controls { position: fixed; z-index: 9; padding: 10px; border-radius: 5px;
+    background: var(--surface) var(--grain-cut); box-shadow: var(--sheet-shadow); }
+  .quick-speed { display: grid; justify-items: center; gap: 5px; font-size: 13px; }
+  .quick-speed output { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mint); }
+  .quick-speed input { writing-mode: vertical-lr; direction: rtl; width: 24px; height: 108px; margin: 3px 0; }
+  .quick-representation { display: grid; gap: 4px; }
+  .quick-representation strong { padding: 0 6px 4px; font-size: 13px; }
+  .quick-representation button { padding: 6px 9px; text-align: left; }
+  .quick-representation button[aria-pressed="true"] { background-color: var(--mint-paper); }
   .sources,.format-help { font-size: 12px; color: var(--muted); margin-top: 12px; }
   .sources { display: grid; gap: 4px; }
   .format-help summary { cursor: pointer; width: max-content; }
@@ -355,9 +369,10 @@
     <div class="overview-transport">
       <button class="button primary" id="overview-play" type="button">Play pathway</button>
       <button class="button" id="overview-restart" type="button" data-tooltip="Return to glucose">Restart</button>
-      <div class="overview-timeline">
+      <div class="overview-timeline" id="overview-timeline">
         <input type="range" id="overview-progress" min="0" max="10000" value="0" aria-label="Whole pathway progress">
         <div id="overview-keyframes" class="overview-keyframes" role="group" aria-label="Reaction start points"></div>
+        <div id="overview-detail-frames" class="overview-detail-frames" role="group" aria-label="Reaction keyframes" hidden></div>
       </div>
       <span id="overview-stage" class="overview-stage"></span>
       <span class="trace-note" id="trace-note" aria-live="polite"></span>
@@ -395,6 +410,16 @@
       </div>
     </div>
   </section>
+  <div class="quick-controls" id="quick-controls" hidden>
+    <div class="quick-speed" id="quick-speed" hidden>
+      <label for="quick-speed-input">Playback speed</label>
+      <input id="quick-speed-input" type="range" min="0.25" max="2" step="0.05" value="1" data-playback-speed>
+      <output for="quick-speed-input" data-speed-value>1×</output>
+    </div>
+    <div class="quick-representation" id="quick-representation" role="group" aria-label="Molecule view" hidden>
+      <strong>Molecule view</strong>
+    </div>
+  </div>
   <dialog class="drawer" id="pathway-drawer" aria-labelledby="pathway-title">
     <header class="drawer-head">
       <div><h2 id="pathway-title">Glycolysis</h2><p class="subtitle" id="subtitle">Glucose to pyruvate</p></div>
@@ -480,6 +505,12 @@
           </select>
           <small id="playback-help" hidden></small>
         </div>
+        <div class="speed-setting">
+          <div class="speed-heading">
+            <label for="playback-speed">Playback speed</label><output for="playback-speed" data-speed-value>1×</output>
+          </div>
+          <input id="playback-speed" type="range" min="0.25" max="2" step="0.05" value="1" data-playback-speed>
+        </div>
       </div>
     </details>
     <details class="settings-section" id="pathway-data-options">
@@ -527,7 +558,8 @@ const ui = Object.fromEntries([
   "app-title", "pathway-title", "subtitle", "load", "reset", "file", "message", "pathway", "enzyme", "equation",
   "delta", "overall-label", "overall", "compare-label", "compare", "terms-label", "terms-toggle", "ranges-label", "ranges", "atom-tooltip",
   "canvas", "transport", "prev", "play", "next", "timeline", "scrub", "keyframes", "position", "frame-title", "frame-note",
-  "playback-options", "playback-mode", "representation-options", "molecule-view", "energy-condition", "energy-condition-help",
+  "playback-options", "playback-mode", "playback-speed", "representation-options", "molecule-view", "energy-condition", "energy-condition-help",
+  "quick-controls", "quick-representation", "quick-speed", "quick-speed-input",
   "terms", "term-list", "legend", "sources", "reaction-list", "guide", "settings", "frame-info",
   "pathway-drawer", "pathway-open", "pathway-close", "settings-open", "settings-close",
   "reaction-nav", "previous-reaction", "next-reaction",
@@ -535,6 +567,7 @@ const ui = Object.fromEntries([
   "mechanism-caption", "mechanism-title", "mechanism-note",
 ].map(id => [id, byId(id)]));
 const state = { data: builtIn, index: 0, progress: 0, playback: null, previousTime: null, plan: null, elapsed: 0 };
+let playbackSpeed = 1;
 let ctx = ui.canvas.getContext("2d");
 const C = {
   text: "#263831", muted: "#54645b", net: "#222321",
@@ -1382,11 +1415,6 @@ function drawMoleculeRanges(step, panel, offset) {
     drawRangeMarker(markerX, start, end, color);
     const text = step.coupling?.illustration ? illustrativeEnergyHelp(step, value) : undefined;
     registerRangeTooltip(markerX, start, end, value, color, text);
-    if (text) {
-      energyHitAreas.push({ left: laneLeft - 4, right: laneRight + 4, top: Math.min(start, end) - 4,
-        bottom: Math.max(start, end) + 4, text, color, hit: (x, y) =>
-          Math.min(Math.abs(x - laneLeft), Math.abs(x - laneRight), Math.abs(y - start), Math.abs(y - end)) <= 4 });
-    }
   }
 }
 
@@ -1817,11 +1845,15 @@ function buildKeyframeMarkers(frames) {
     marker.type = "button";
     marker.dataset.progress = frame.t;
     marker.style.left = (frame.t * 100) + "%";
-    marker.dataset.tooltip = (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
+    marker.dataset.tooltip = keyframeTooltip(frame, index);
     marker.setAttribute("aria-label", marker.dataset.tooltip);
     marker.addEventListener("click", () => seekProgress(frame.t));
     return marker;
   }));
+}
+
+function keyframeTooltip(frame, index) {
+  return (frame.title || "Keyframe " + (index + 1)) + " · " + Math.round(frame.t * 100) + "%";
 }
 
 function progressValue(progress, maximum) {
@@ -1919,7 +1951,7 @@ function playFrame(now) {
   }
   const sinceLastFrame = state.previousTime === null ? 0 : Math.min(50, now - state.previousTime);
   state.previousTime = now;
-  state.elapsed = Math.min(state.plan.duration, state.elapsed + sinceLastFrame);
+  state.elapsed = Math.min(state.plan.duration, state.elapsed + sinceLastFrame * playbackSpeed);
   const progress = progressAtTime(state.plan, state.elapsed);
   if (progress !== state.progress) {
     state.progress = progress;
@@ -1931,6 +1963,7 @@ function playFrame(now) {
 
 function stepFrame(direction) {
   const frames = current().frames;
+  if (!frames) return;
   const epsilon = .0001;
   const frame = direction > 0 ? frames.find(f => f.t > state.progress + epsilon)
     : frames.findLast(f => f.t < state.progress - epsilon);
@@ -2049,7 +2082,7 @@ function syncFullscreenControl() {
   setControlHelp(fullscreenButton, label);
 }
 
-fullscreenButton.addEventListener("click", async () => {
+async function toggleFullscreen() {
   if (fullscreenElement()) {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     if (exit) await exit.call(document);
@@ -2065,7 +2098,8 @@ fullscreenButton.addEventListener("click", async () => {
     document.body.classList.toggle("focus-view");
     syncFullscreenControl();
   }
-});
+}
+fullscreenButton.addEventListener("click", toggleFullscreen);
 document.addEventListener("fullscreenchange", syncFullscreenControl);
 document.addEventListener("webkitfullscreenchange", syncFullscreenControl);
 syncFullscreenControl();
@@ -2092,6 +2126,12 @@ document.addEventListener("click", event => {
   if (!ui["frame-info"].contains(event.target)) ui["frame-info"].open = false;
 });
 document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing) return;
+  if (event.key === "Escape" && !ui["quick-controls"].hidden) {
+    closeQuickControls(true);
+    event.preventDefault();
+    return;
+  }
   if (event.key === "Escape" && tooltipTrigger) {
     hideControlTooltip();
     event.preventDefault();
@@ -2105,9 +2145,22 @@ document.addEventListener("keydown", event => {
     document.body.classList.remove("focus-view");
     syncFullscreenControl();
   }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || document.querySelector("dialog[open]")
+    || event.target.closest?.("[contenteditable], textarea, select, .quick-controls")
+    || event.target.matches?.('input:not(#scrub):not(#overview-progress)')) return;
+  if (event.key.toLowerCase() === "f") {
+    if (!event.repeat) toggleFullscreen();
+    event.preventDefault();
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const direction = event.key === "ArrowRight" ? 1 : -1;
+    if (overview.open) stepOverviewMarker(direction);
+    else stepFrame(direction);
+    event.preventDefault();
+  }
 });
 /* CASCADE SCENE */
 /* OVERVIEW SCRIPT */
+/* QUICK CONTROLS */
 for (const stock of Object.keys(paperGrainLevels)) {
   document.documentElement.style.setProperty(`--grain-${stock}`, `url(${cardstockTile(stock).toDataURL()})`);
 }

@@ -54,8 +54,8 @@
   .station-count, .carrier-badge { display: grid; place-items: center; flex: none; position: relative;
     white-space: nowrap; line-height: 1; box-shadow: var(--cut-shadow); border: 0; background-image: var(--grain-cut); }
   .station-count { position: absolute; bottom: -23px; right: -23px; width: 47px; height: 47px; border-radius: 50%;
-    color: #355d3d; background-color: #e3e9d0; font-size: 21px; font-weight: 750; pointer-events: auto; }
-  .station-count:hover, .station-count[aria-pressed="true"] { background-color: #d3e0c2; }
+    color: #605e50; background-color: #eee8d7; font-size: 21px; font-weight: 750; pointer-events: auto; }
+  .station-count:hover, .station-count[aria-pressed="true"] { background-color: #e3dcc8; }
   .station-count[data-joined] { background-color: #b7d1a5; color: #274d32; }
   .carrier-badge { min-width: 46px; height: 36px; padding-inline: 8px; border-radius: 5px 7px 5px 6px;
     font-size: 13px; font-weight: 730; transition: background-color .22s ease, color .22s ease; }
@@ -68,7 +68,7 @@
   .overview-transport { min-height: 56px; box-shadow: 0 -2px 5px #493d2b17; }
   .overview-transport .primary { min-width: 115px; }
   .overview-stage { flex: 0 1 235px; font-size: 12px; font-weight: 650; }
-  .overview-timeline { flex: 1 1 150px; min-width: 135px; }
+  .overview-timeline { position: relative; flex: 1 1 150px; min-width: 135px; }
   .overview-timeline input { display: block; width: 100%; margin: 0; height: 21px; cursor: pointer; }
   .overview-keyframes { height: 10px; position: relative; margin-inline: calc(var(--thumb-size) / 2); }
   .overview-marker { position: absolute; top: 0; transform: translateX(-50%); width: 11px; height: 10px;
@@ -76,6 +76,16 @@
   .overview-marker::after { content: ""; display: block; margin-inline: auto; width: 2px; height: 6px;
     border-radius: 2px; background: #80928a; }
   .overview-marker[aria-current="step"]::after, .overview-marker:hover::after { background: var(--mint); width: 3px; }
+  .overview-detail-frames { position: absolute; inset: -8px calc(var(--thumb-size) / 2) auto;
+    height: 11px; pointer-events: none; }
+  .overview-detail-frames::before { content: ""; position: absolute; inset: 0 var(--detail-end) 0 var(--detail-start);
+    pointer-events: auto; }
+  .overview-detail-marker { position: absolute; top: 0; height: 11px; width: 9px; transform: translateX(-50%);
+    padding: 0; border: 0; border-radius: 2px; background: transparent; pointer-events: auto; }
+  .overview-detail-marker::after { content: ""; display: block; margin-inline: auto;
+    width: 2px; height: 5px; border-radius: 2px; background: #809d8c; }
+  .overview-detail-marker:hover::after, .overview-detail-marker[aria-current="step"]::after {
+    width: 3px; height: 8px; background: var(--mint); }
   .trace-note { color: #633e84; font-size: 12px; }
   @media (max-width: 750px) {
     .overview-toolbar, .overview-transport { padding-block: 6px; gap: 6px 8px; }
