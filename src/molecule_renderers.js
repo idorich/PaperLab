@@ -14,6 +14,28 @@ function oxygenDescription(scene, id, atom) {
   return notation?.includes("⁻") || notation?.includes("⁺") ? description + " · " + notation : description;
 }
 
+const chargeDigits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+function atomCharge(scene, id) {
+  const text = scene.selected.notation?.labels?.[id];
+  const charge = text?.match(/([⁰¹²³⁴⁵⁶⁷⁸⁹]*)([⁺⁻])$/u);
+  if (!charge) return "";
+  const magnitude = [...charge[1]].map(digit => chargeDigits.indexOf(digit)).join("");
+  return magnitude + (charge[2] === "⁺" ? "+" : "−");
+}
+
+function protonRadius(scale) {
+  return Math.max(5.6, 6.8 * scale);
+}
+
+function drawProton(x, y, scale) {
+  const radius = protonRadius(scale);
+  const path = new Path2D();
+  path.arc(x, y, radius, 0, Math.PI * 2);
+  paintCardstock(path, atoms.H[0], scale);
+  drawLettering("+", x, y, radius * 1.55, radius * 1.73, ink.H, scale);
+}
+
 function moleculeBondColor(a, b) {
   return a.protein || b.protein ? "#8d8b85" : C.bond;
 }
@@ -62,10 +84,23 @@ function drawBallAndStick(scene, highlights = []) {
     }
     const [fill, radius] = atoms[atom.element] ?? atoms.C;
     const { x, y, protein } = atom;
-    const r = radius * scale;
-    dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
-    dot(x, y, r, protein ? (proteinAtoms[atom.element] || "#81817d") : fill);
-    atomHitAreas.push({ id, x, y, r, element: atom.element, description: atomDescription(scene, id, atom) });
+    const charge = atomCharge(scene, id);
+    const proton = atom.element === "H" && charge === "+";
+    const r = proton ? protonRadius(scale) : radius * scale;
+    if (proton) drawProton(x, y, scale);
+    else {
+      dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
+      dot(x, y, r, protein ? (proteinAtoms[atom.element] || "#81817d") : fill);
+      if (charge) {
+        const active = scene.step.electronFlow?.some(flow => flow.chargeSite === id &&
+          scene.progress >= flow.start - .08 && scene.progress < flow.end);
+        if (active) dot(x, y, r * .69, "#b6d2f55a", "#e5f0ff");
+        drawLettering(charge, x, y, r * 1.58, r * 1.68, "#fffaf0", scale);
+      }
+    }
+    const description = proton ? atomDescription(scene, id, atom) + " · Proton (H⁺)"
+      : charge ? atomDescription(scene, id, atom) + " · Charge " + charge : atomDescription(scene, id, atom);
+    atomHitAreas.push({ id, x, y, r, element: atom.element, description });
   }
 }
 
@@ -225,11 +260,13 @@ function drawSkeletal(scene, highlights = []) {
   ctx.globalAlpha = alpha;
   ctx.setLineDash([]);
   for (const [id, atom] of points) {
-    if (atom.text) {
+    const proton = atom.element === "H" && atom.text === "H⁺";
+    if (proton) drawProton(atom.x, atom.y, scale);
+    else if (atom.text) {
       const color = atom.protein && atom.element !== "H" ? "#626260" : ink[atom.element] || "#454745";
       label(atom.text, atom.x, atom.y + .3, color, fontSize, "center", 750);
     }
-    const r = atom.text ? Math.max(atom.halfWidth, atom.halfHeight) : Math.max(4, 4 * scale);
+    const r = proton ? protonRadius(scale) : atom.text ? Math.max(atom.halfWidth, atom.halfHeight) : Math.max(4, 4 * scale);
     atomHitAreas.push({ id, x: atom.x, y: atom.y, r, element: atom.element, description: atomDescription(scene, id, atom) });
   }
   ctx.restore();
@@ -489,7 +526,7 @@ function drawRingFace(glyph, scene, base, color, outline) {
 }
 
 function drawGlyph(glyph, scale, outline) {
-  const { x, y, radius, spec, text, protein } = glyph;
+  const { x, y, radius, spec, text, protein, proton } = glyph;
   if (glyph.opacity <= .001) return;
   const base = protein ? "#898985" : (atoms[spec.element] ?? atoms.C)[0];
   const color = protein ? "#525350" : ink[spec.element] || "#454745";
@@ -500,7 +537,7 @@ function drawGlyph(glyph, scale, outline) {
     // The six-membered ring is just to the right of the fused silhouette's centroid.
     const fused = spec.shape === "fused";
     const room = radius * (fused ? .96 : spec.shape === "pill" ? 2.19 : 1.55);
-    const size = Math.min((fused ? 12.5 : 16) * scale, radius * (text.length === 1 ? .91 : .61));
+    const size = proton ? radius * 1.73 : Math.min((fused ? 12.5 : 16) * scale, radius * (text.length === 1 ? .91 : .61));
     drawLettering(text, x + (fused ? fusedHexagonCenter * radius : 0), y, room, size, color, scale);
   }
   ctx.restore();
@@ -744,10 +781,12 @@ function drawMoleculeShapes(scene, highlights = []) {
     const center = spec.center.map(id => positions.get(id));
     const shape = Array.isArray(spec.shape) ? spec.shape[frameIndex] : spec.shape;
     const collapse = collapses[index];
-    return { spec: { ...spec, shape }, text: Array.isArray(spec.label) ? spec.label[frameIndex] : spec.label,
+    const proton = spec.element === "H" && spec.members.length === 1 && atomCharge(scene, spec.members[0]) === "+";
+    const text = Array.isArray(spec.label) ? spec.label[frameIndex] : spec.label;
+    return { spec: { ...spec, shape }, text: proton ? "+" : text, proton,
       collapse, face: collapse ? ringFace(collapse, scene) : null,
       opacity: spec.members.reduce((amount, id) => Math.min(amount, visibility.get(id) ?? 1), 1),
-      radius: spec.size * scale, protein: center.every(atom => atom.protein),
+      radius: proton ? protonRadius(scale) : spec.size * scale, protein: center.every(atom => atom.protein),
       x: center.reduce((sum, atom) => sum + atom.x, 0) / center.length,
       y: center.reduce((sum, atom) => sum + atom.y, 0) / center.length };
   });

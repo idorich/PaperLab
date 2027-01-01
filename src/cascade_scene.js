@@ -322,6 +322,7 @@ function drawStation(station, time) {
     return;
   }
   paint(visible, { labels: active && time >= reaction.start });
+  if (active && time >= reaction.start && time < reaction.completedAt) drawElectronFlow(visible);
 }
 
 function prepareHandoff(move, stations) {

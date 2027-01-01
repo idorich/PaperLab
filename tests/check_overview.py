@@ -262,6 +262,45 @@ def check_molecule_tooltips(page):
     expect(tip.locator("div")).to_have_text("Origin: glucose C3")
 
 
+def check_electron_flow(page):
+    page.evaluate("selectStep(5); seekProgress(.14)")
+    caption = page.locator("#mechanism-caption")
+    expect(caption).to_be_visible()
+    flow = page.locator("#show-electron-flow")
+    expect(flow).not_to_be_checked()
+    assert not page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
+
+    page.locator("#settings-open").click()
+    page.locator("#representation-options > summary").click()
+    flow.check()
+    page.locator("#settings-close").click()
+    assert page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
+    page.locator("#settings-open").click()
+    flow.uncheck()
+    page.locator("#settings-close").click()
+
+    for view in ("balls", "skeletal", "shapes"):
+        page.locator("#molecule-view").evaluate("""(select, view) => {
+          select.value = view;
+          select.dispatchEvent(new Event('change'));
+        }""", view)
+        page.evaluate("seekProgress(.40)")
+        expect(caption.locator("strong")).to_have_text("Hydride in transit")
+        assert page.evaluate("atomHitAreas.some(hit => hit.description.startsWith('Hydride’s electron pair'))")
+    page.locator("#molecule-view").evaluate("""select => {
+      select.value = 'auto';
+      select.dispatchEvent(new Event('change'));
+    }""")
+    assert page.evaluate("atomHitAreas.some(hit => hit.id === 'nn1' && hit.description.includes('Charge +'))")
+    page.evaluate("seekProgress(.53)")
+    assert page.evaluate("atomHitAreas.some(hit => hit.id === 'nn1' && !hit.description.includes('Charge +'))")
+    assert not page.evaluate("atomHitAreas.some(hit => hit.description.startsWith('Hydride’s electron pair'))")
+    page.evaluate("seekProgress(.76)")
+    assert page.evaluate("atomHitAreas.some(hit => hit.id === 'releasedH' && hit.description.includes('Proton (H⁺)'))")
+    page.evaluate("selectStep(4)")
+    expect(caption).to_be_hidden()
+
+
 def check_narrow_layout(page):
     page.wait_for_function("overview.layout")
     page.evaluate("seekOverview(overview.timeline.reactions[5].completedAt - 1)")
@@ -348,6 +387,7 @@ def main():
         check_reaction_endpoint(page)
         check_reaction_interface(page)
         check_molecule_tooltips(page)
+        check_electron_flow(page)
         mobile = browser.new_page(viewport={"width": 320, "height": 608}, is_mobile=True, has_touch=True)
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(url)
@@ -360,7 +400,7 @@ def main():
         landscape.goto(args.preview.resolve().as_uri())
         check_short_landscape(landscape)
         assert not errors, errors
-    print("Overview geometry, energy marks, carrier handoff and timing, tooltips, reaction interface, endpoint, and mobile layout passed.")
+    print("Overview geometry, energy marks, carrier timing and handoff, tooltips, reaction interface, electron flow, and mobile layout passed.")
 
 
 if __name__ == "__main__":

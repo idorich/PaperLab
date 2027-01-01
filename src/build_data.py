@@ -4,6 +4,7 @@ import json
 from math import cos, radians, sin
 from pathlib import Path
 
+from electron_flow import add_electron_flow
 from glycolysis_energy import add_conditions
 from glycolysis_scenes import additional_scenes
 from molecule_layout import route_phosphate_oxygens, standardize_molecules
@@ -138,11 +139,11 @@ def transfer_frames(pfk):
 
 def gap_frames():
     rows = [
-        (0, 175, 373, 255, 11, 548, -14, "Reactants", "Glyceraldehyde 3-phosphate, NAD⁺, and inorganic phosphate enter the overall reaction."),
-        (.27, 209, 340, 229, 0, 483, -13, "Cysteine adds", "Cysteine sulfur forms a temporary bond to the aldehyde carbon. The C=O bond becomes single."),
-        (.53, 227, 293, 247, 0, 438, -13, "Hydride transfer", "The teal hydrogen transfers with two electrons. NAD⁺ is reduced and the enzyme-bound thioester forms."),
-        (.76, 218, 322, 238, 18, 262, 41, "Phosphate attacks", "An inorganic phosphate oxygen adds to the thioester carbonyl carbon. Collapse of the tetrahedral adduct releases the cysteine sulfur."),
-        (1, 182, 376, 273, -14, 182 + DIAGONAL + BOND, 12, "Products", "1,3-Bisphosphoglycerate and NADH are released, and cysteine is regenerated. The separate H⁺ accounts for net proton release through the buffer."),
+        (0, 175, 373, 255, 11, 548, -14, "Reactants", "G3P is oxidized while NAD⁺ is reduced. Inorganic phosphate is incorporated into the product."),
+        (.27, 209, 340, 229, 0, 483, -13, "Cysteine adds", "Cysteine sulfur bonds to C1 of G3P. The C=O π pair moves onto oxygen, and a proton relay gives the hemithioacetal’s OH."),
+        (.53, 227, 293, 247, 0, 438, -13, "NADH and thioester form", "The pair forms a new C–H bond at C4. The ring rearranges as NAD⁺ is reduced to NADH. G3P’s C1 is oxidized, reforming C=O in a thioester."),
+        (.76, 218, 322, 238, 18, 262, 41, "Phosphate attacks", "An oxygen of inorganic phosphate attacks the thioester carbonyl. The separate H⁺ shows net proton release through the buffer."),
+        (1, 182, 376, 273, -14, 182 + DIAGONAL + BOND, 12, "Products", "C=O reforms as the C–S bond breaks. 1,3-BPG and NADH leave, and cysteine is regenerated."),
     ]
     result = []
     for index, (t, sx, nx, cx, cy, px, py, title, note) in enumerate(rows):
@@ -192,6 +193,17 @@ def gap_frames():
             else:
                 frame["arcs"]["releasedH"] = [201, 99, 271, 141]
         result.append(frame)
+    # A playable midpoint lets the learner inspect the moving hydrogen and its pair.
+    before, after = result[1:3]
+    start_bonds = {(a, b): order for a, b, order in before["bonds"]}
+    end_bonds = {(a, b): order for a, b, order in after["bonds"]}
+    positions = {key: [atom[0], *[(a + b) / 2 for a, b in zip(atom[1:], after["atoms"][key][1:])]]
+                 for key, atom in before["atoms"].items()}
+    bonds = [[a, b, (start_bonds.get((a, b), 0) + end_bonds.get((a, b), 0)) / 2]
+             for a, b in dict.fromkeys([*start_bonds, *end_bonds])]
+    result.insert(2, {"t": .40, "title": "Hydride in transit",
+                      "note": "The substrate’s C–H bond supplies both electrons. They travel with hydrogen as a hydride to C4 of NAD⁺.",
+                      "atoms": positions, "bonds": bonds, "labels": before["labels"]})
     return result
 
 
@@ -265,19 +277,22 @@ def transfer_notation(step, sugar_prefix):
 
 
 def gap_notation(step):
-    for index, frame in enumerate(step["frames"]):
+    for frame in step["frames"]:
+        t = frame["t"]
         labels = {"soh2": "OH", "nn": "NH₂", "nrib": "R"}
         orders = []
         for prefix in ("p3", "pi"):
             phosphate_notation(prefix, labels, orders)
-        if index >= 3:
+        if t >= .76:
             labels["releasedH"] = "H⁺"
-        if index == 1:
+        if .27 <= t < .53:
             labels["scarbonyl"] = "OH"
-        if index == 3:
+        if t == .76:
             labels["scarbonyl"] = "O⁻"
-        if index < 2:
+        if t < .53:
             labels["nn1"] = "N⁺"
+        if t in {0, 1}:
+            labels["cyS"] = "S⁻"
         frame["notation"] = {"labels": labels, "orders": orders}
 
 
@@ -316,9 +331,10 @@ def gap_visuals(step):
         glyph(phosphate, ["piP"], "circle", "P", "P", 10.5, "Inorganic phosphate"),
         backbone_art(cysteine, ["cyca", "cycb", "cyS"], "Catalytic cysteine", "C", width=3.6),
         glyph(["hydride"], ["hydride"], "circle", "H", "H", 6.7, "Transferring hydride"),
-        glyph(["releasedH"], ["releasedH"], "circle", "H", ["H", "H", "H", "H⁺", "H⁺"], 5.2, "Proton released to solution"),
+        glyph(["releasedH"], ["releasedH"], "circle", "H", ["H" if frame["t"] < .76 else "H⁺"
+            for frame in step["frames"]], 5.2, "Proton released to solution"),
     ]
-    labels = ["NAD⁺", "NAD⁺", "NADH", "NADH", "NADH"]
+    labels = ["NAD⁺" if frame["t"] < .53 else "NADH" for frame in step["frames"]]
     trace = ["sc1", "sc2", "sc3", "scarbonyl", "so3", "soh2"]
     return {
         "shapes": [
@@ -451,6 +467,7 @@ for step in steps:
         detailed(step, frames, focus, source, metadata.get("terms"))
         step.update(metadata)
     step["atomNames"] = atom_names(step)
+    add_electron_flow(step)
     add_conditions(step)
     if step["id"] in {"pgi", "aldo", "pgm", "eno"}:
         step["energyTrackY"] = {"pgi": 13, "aldo": 42, "pgm": 54, "eno": 37}[step["id"]]
@@ -495,11 +512,13 @@ renderers = (ROOT / "molecule_renderers.js").read_text(encoding="utf-8")
 overview_script = (ROOT / "pathway_overview.js").read_text(encoding="utf-8")
 overview_style = (ROOT / "pathway_overview.css").read_text(encoding="utf-8")
 cascade_scene = (ROOT / "cascade_scene.js").read_text(encoding="utf-8")
+electron_flow = (ROOT / "electron_flow.js").read_text(encoding="utf-8")
 paper = b64encode((ROOT / "assets" / "ivory-paper.webp").read_bytes()).decode("ascii")
 inlined = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 explorer = template.replace("<!-- DATA -->", inlined).replace("/* MOLECULE RENDERERS */", renderers)
 explorer = explorer.replace("/* OVERVIEW SCRIPT */", overview_script).replace("/* OVERVIEW STYLE */", overview_style)
 explorer = explorer.replace("/* CASCADE SCENE */", cascade_scene)
+explorer = explorer.replace("/* ELECTRON FLOW */", electron_flow)
 explorer = explorer.replace("/* IVORY PAPER */", f'url("data:image/webp;base64,{paper}")')
 parser = ArgumentParser(description="Build the self-contained PaperLab site.")
 parser.add_argument("--preview", type=Path, help="Also write a copy at this local preview path.")

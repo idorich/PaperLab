@@ -77,6 +77,14 @@
   .step .num { font: 11px ui-monospace, monospace; }
   .explorer { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; }
   .explorer:has(.compact-views:not([hidden])) { grid-template-rows: auto minmax(0,1fr) auto; }
+  .explorer:has(.mechanism-caption:not([hidden])) { grid-template-rows: minmax(0,1fr) auto auto; }
+  .explorer:has(.compact-views:not([hidden])):has(.mechanism-caption:not([hidden])) {
+    grid-template-rows: auto minmax(0,1fr) auto auto;
+  }
+  .mechanism-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 10px;
+    margin: 0 clamp(8px, 1.15vw, 20px) 6px; border-radius: 3px; font-size: 12px; line-height: 1.35;
+    color: var(--muted); background: var(--well) var(--grain-surface); box-shadow: var(--cut-shadow); }
+  .mechanism-caption strong { color: var(--mint); font-family: var(--card-font); }
   .compact-views { display: flex; gap: 4px; margin: 7px 8px 0; }
   .compact-views .button { flex: 1; }
   .compact-views [aria-pressed="true"] { --control-paper: var(--mint-paper); --control-hover: var(--mint-paper); color: var(--mint); }
@@ -263,6 +271,11 @@
     .compact-views .button { padding-inline: 7px; }
     .explorer:has(.compact-views:not([hidden])) .viewport { grid-column: 1 / -1; grid-row: 1; }
     .explorer:has(.compact-views:not([hidden])) .control-area { grid-column: 2; grid-row: 2; padding-inline-start: 6px; gap: 8px; }
+    .explorer:has(.compact-views:not([hidden])):has(.mechanism-caption:not([hidden])) {
+      grid-template-rows: minmax(0,1fr) auto auto;
+    }
+    .explorer:has(.compact-views:not([hidden])) .mechanism-caption { grid-column: 1 / -1; grid-row: 2; }
+    .explorer:has(.compact-views:not([hidden])):has(.mechanism-caption:not([hidden])) :is(.compact-views, .control-area) { grid-row: 3; }
     .control-area .status { flex-basis: clamp(60px, 13vw, 112px); }
   }
 /* OVERVIEW STYLE */
@@ -359,6 +372,9 @@
       <canvas id="canvas" role="img" aria-label="Synchronized ball-and-stick scene and schematic Gibbs free-energy chart"></canvas>
       <div id="atom-tooltip" class="atom-tooltip" aria-hidden="true" hidden></div>
     </div>
+    <p class="mechanism-caption" id="mechanism-caption" hidden>
+      <strong id="mechanism-title"></strong><span id="mechanism-note"></span>
+    </p>
     <div class="control-area">
       <div class="transport" id="transport">
         <button class="button" id="prev" type="button" aria-label="Previous keyframe" data-tooltip="Previous keyframe">‹ Step</button>
@@ -405,6 +421,9 @@
             <option value="skeletal">Skeletal notation</option>
             <option value="shapes">Molecule shapes</option>
           </select>
+        </div>
+        <div class="options">
+          <label data-tooltip="Warm marks electron donors. Blue marks acceptors. The moving minus signs show the electrons involved."><input id="show-electron-flow" type="checkbox"> Highlight nucleophiles and electrophiles</label>
         </div>
       </div>
     </details>
@@ -481,6 +500,7 @@
           <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
           <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
           <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
+          <p>Optional <code>electronFlow</code> lists annotated electron transfers. Each transfer has <code>start</code> and <code>end</code> progress, a <code>count</code> of 1 or 2, and <code>from</code> and <code>to</code> atom IDs or pairs of bond endpoints. Use <code>via</code> to carry the packet with an atom, <code>acceptor</code> to mark the reaction site, and <code>redox</code> to show the transfer in the default view.</p>
           <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
           <p>Optional <code>visuals.shapes</code> assigns atom IDs to cutouts. Set <code>ports</code> to pin an attachment to a polygon vertex, or use a <code>backbone</code> shape with a <code>trace</code> of atom IDs to follow the selected bonds. A backbone’s optional <code>collapsedRings</code> declares compact ring views at selected keyframes. A frame can also supply its own layout before a molecule splits. Earlier files with <code>visuals.groups</code> or <code>visuals.molecules</code> still load.</p>
         </details>
@@ -514,6 +534,7 @@ const ui = Object.fromEntries([
   "pathway-drawer", "pathway-open", "pathway-close", "settings-open", "settings-close",
   "reaction-nav", "previous-reaction", "next-reaction",
   "compact-views", "show-molecules", "show-energy", "fullscreen-toggle",
+  "show-electron-flow", "mechanism-caption", "mechanism-title", "mechanism-note",
 ].map(id => [id, byId(id)]));
 const state = { data: builtIn, index: 0, progress: 0, playback: null, previousTime: null, plan: null, elapsed: 0 };
 let ctx = ui.canvas.getContext("2d");
@@ -719,6 +740,15 @@ function validate(data) {
       && frames.at(-1)?.t === 1, "Frames must begin at 0 and end at 1 for " + step.id + ".");
     const original = frames[0]?.atoms;
     requireData(original && Object.keys(original).length > 0, "Add atoms to the first frame of " + step.id + ".");
+    if (step.electronFlow !== undefined) {
+      const endpoint = ids => Array.isArray(ids) && ids.length >= 1 && ids.length <= 2
+        && ids.every(id => Object.hasOwn(original, id)) && new Set(ids).size === ids.length;
+      requireData(Array.isArray(step.electronFlow) && step.electronFlow.every(flow =>
+        finite(flow?.start) && finite(flow.end) && flow.start >= 0 && flow.end <= 1 && flow.start < flow.end
+        && [1, 2].includes(flow.count) && endpoint(flow.from) && endpoint(flow.to)
+        && [flow.acceptor, flow.via, flow.chargeSite].every(id => id === undefined || Object.hasOwn(original, id))
+        && (flow.redox === undefined || typeof flow.redox === "boolean")), "Invalid electron transfers in " + step.id + ".");
+    }
     if (step.contextFragments !== undefined) {
       requireData(Array.isArray(step.contextFragments) && step.contextFragments.every(id => Object.hasOwn(original, id)),
         "Invalid context fragments for " + step.id + ".");
@@ -1571,6 +1601,7 @@ function drawSceneLabels(scene, view, coupledLabels = true) {
 }
 
 /* MOLECULE RENDERERS */
+/* ELECTRON FLOW */
 
 function drawScene(step, panel) {
   const view = moleculeView();
@@ -1585,20 +1616,31 @@ function drawScene(step, panel) {
   registerTraceSites(scene, view, detailAtomTrack());
   drawAtomTrace(scene, view, detailAtomTrack());
   drawSceneLabels(scene, view);
+  drawElectronFlow(scene);
+}
+
+function syncMechanismCaption(step, visible) {
+  ui["mechanism-caption"].hidden = !visible || !step.explainMechanism;
+  if (ui["mechanism-caption"].hidden) return;
+  const [before, next] = framePair(step.frames, state.progress);
+  const frame = before.t === state.progress && state.progress > 0 ? before : next;
+  if (ui["mechanism-title"].textContent !== frame.title) ui["mechanism-title"].textContent = frame.title;
+  if (ui["mechanism-note"].textContent !== frame.note) ui["mechanism-note"].textContent = frame.note;
 }
 
 function draw() {
   const step = current();
   const hasGraph = ui.overall.checked && Boolean(finite(step.delta) || step.profile);
   const compact = compactLayout.matches && hasGraph && Boolean(step.frames);
+  const molecules = step.frames && (!compact || compactView === "molecules");
   ui["compact-views"].hidden = !compact;
+  syncMechanismCaption(step, molecules);
   const width = ui.canvas.clientWidth;
   const height = ui.canvas.clientHeight;
   if (!width || !height) return;
   atomHitAreas = [];
   energyHitAreas = [];
   const graph = hasGraph && (!compact || compactView === "energy");
-  const molecules = step.frames && (!compact || compactView === "molecules");
   const both = graph && Boolean(molecules);
   const stacked = both && portraitTablet.matches;
   const chartWidth = both && !stacked ? Math.min(390, Math.max(width * .24, Math.min(264, width * .44))) : width;
@@ -1869,6 +1911,7 @@ for (const option of [ui.overall, ui.compare, ui["terms-toggle"], ui.ranges]) {
   option.addEventListener("change", () => { updateOptions(); draw(); });
 }
 ui["energy-condition"].addEventListener("change", () => { updateEnergyDisplay(); draw(); layoutOverview(); });
+ui["show-electron-flow"].addEventListener("change", () => { if (overview.open) drawCascade(); else draw(); });
 ui.load.addEventListener("click", () => ui.file.click());
 ui.reset.addEventListener("click", () => {
   ui.message.hidden = true;

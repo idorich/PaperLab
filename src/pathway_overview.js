@@ -529,7 +529,7 @@ function renderAtomTooltip(tip, hit) {
   const origin = tooltipOrigin(hit);
   if (origin) details.push("Origin: " + origin);
   tip.replaceChildren(node("strong", title), ...details.map(detail => node("div", detail)));
-  setTooltipTint(tip, atoms[hit.element]?.[0]);
+  setTooltipTint(tip, hit.tooltipColor ?? atoms[hit.element]?.[0]);
 }
 
 function updateTrace() {
