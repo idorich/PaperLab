@@ -1970,12 +1970,14 @@ function stepFrame(direction) {
   if (frame) seekProgress(frame.t);
 }
 
-ui.play.addEventListener("click", () => {
+function toggleReactionPlayback() {
+  if (ui.play.disabled) return;
   if (state.playback !== null) { pause(); return; }
   if (state.progress >= 1) seekProgress(0);
   ui.play.textContent = "Pause";
   state.playback = requestAnimationFrame(playFrame);
-});
+}
+ui.play.addEventListener("click", toggleReactionPlayback);
 ui.prev.addEventListener("click", () => stepFrame(-1));
 ui.next.addEventListener("click", () => stepFrame(1));
 ui["previous-reaction"].addEventListener("click", () => selectStep(state.index - 1));
@@ -2127,6 +2129,17 @@ document.addEventListener("click", event => {
 });
 document.addEventListener("keydown", event => {
   if (event.defaultPrevented || event.isComposing) return;
+  const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+  const editing = event.target.isContentEditable || event.target.matches?.(
+    "textarea, select, input:is(:not([type]), [type=text], [type=search], [type=number], [type=password], [type=email], [type=url], [type=tel])");
+  if ((event.code === "Space" || event.key === " ") && !modified && !editing) {
+    event.preventDefault();
+    if (!event.repeat) {
+      if (overview.open) toggleOverviewPlayback();
+      else toggleReactionPlayback();
+    }
+    return;
+  }
   if (event.key === "Escape" && !ui["quick-controls"].hidden) {
     closeQuickControls(true);
     event.preventDefault();
@@ -2145,7 +2158,7 @@ document.addEventListener("keydown", event => {
     document.body.classList.remove("focus-view");
     syncFullscreenControl();
   }
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || document.querySelector("dialog[open]")
+  if (modified || document.querySelector("dialog[open]")
     || event.target.closest?.("[contenteditable], textarea, select, .quick-controls")
     || event.target.matches?.('input:not(#scrub):not(#overview-progress)')) return;
   if (event.key.toLowerCase() === "f") {

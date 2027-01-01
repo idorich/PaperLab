@@ -277,6 +277,34 @@ def check_quick_controls(page):
     expect(page.locator("#molecule-view")).to_have_value("auto")
 
 
+def check_spacebar(page):
+    page.evaluate("seekOverview(overview.timeline.reactions[1].start)")
+    page.locator("#overview-restart").focus()
+    page.keyboard.down("Space")
+    page.keyboard.down("Space")
+    page.keyboard.up("Space")
+    expect(page.locator("#overview-play")).to_have_text("Pause pathway")
+    assert page.evaluate("overview.time >= overview.timeline.reactions[1].start")
+    page.keyboard.press("Space")
+    expect(page.locator("#overview-play")).to_have_text("Play pathway")
+
+    page.locator("#overview-toggle").click()
+    page.evaluate("selectStep(0)")
+    page.locator("#next-reaction").focus()
+    page.keyboard.press("Space")
+    expect(page.locator("#play")).to_have_text("Pause")
+    assert page.evaluate("state.index === 0")
+    page.locator("#play").press("Space")
+    expect(page.locator("#play")).to_have_text("Play")
+    page.locator("#settings-open").click()
+    page.locator("#settings-close").press("Space")
+    assert page.evaluate("state.playback !== null && ui.settings.open")
+    page.locator("#settings-close").press("Space")
+    assert page.evaluate("state.playback === null && ui.settings.open")
+    page.locator("#settings-close").click()
+    page.locator("#overview-toggle").click()
+
+
 def check_reaction_interface(page):
     page.evaluate("selectStep(0)")
     buttons = ("#pathway-open", "#previous-reaction", "#next-reaction", "#overview-toggle", "#settings-open")
@@ -598,6 +626,7 @@ def main():
         check_toolbar_help(page)
         check_overview_shortcuts(page)
         check_quick_controls(page)
+        check_spacebar(page)
         check_reaction_endpoint(page)
         check_reaction_interface(page)
         check_molecule_tooltips(page)

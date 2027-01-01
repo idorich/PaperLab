@@ -699,12 +699,14 @@ surface.addEventListener("click", event => {
   if (event.pointerType === "touch") showOverviewAtomTooltip(event, hit);
 });
 mapUI["overview-toggle"].addEventListener("click", () => showOverview(!overview.open));
-mapUI["overview-play"].addEventListener("click", () => {
+function toggleOverviewPlayback() {
+  if (!overview.timeline) return;
   if (overview.animation !== null) { stopOverview(); return; }
   if (overview.time >= overview.timeline.duration) seekOverview(0);
   mapUI["overview-play"].textContent = "Pause pathway";
   overview.animation = requestAnimationFrame(playOverview);
-});
+}
+mapUI["overview-play"].addEventListener("click", toggleOverviewPlayback);
 mapUI["overview-restart"].addEventListener("click", () => { stopOverview(); seekOverview(0); scroller.scrollLeft = 0; });
 mapUI["overview-progress"].addEventListener("input", event => {
   stopOverview();
