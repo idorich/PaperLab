@@ -322,9 +322,14 @@ function drawStation(station, time) {
     return;
   }
   const animating = active && time >= reaction.start && time < reaction.completedAt;
-  const electronFlow = animating ? activeElectronFlow(visible, ui["show-electron-flow"].checked) : [];
+  if (animating) visible.reactivity = reactivityCues(visible, ui["show-electron-flow"].checked);
+  const electronFlow = animating ? activeElectronFlow(visible) : [];
   paint(visible, { labels: active && time >= reaction.start, electronFlow });
-  if (animating) drawElectronFlow(visible, moleculeView(), electronFlow);
+  if (animating) {
+    const view = moleculeView();
+    drawElectronFlow(visible, view, electronFlow);
+    drawReactivityLabels(visible, view);
+  }
 }
 
 function prepareHandoff(move, stations) {

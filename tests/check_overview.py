@@ -276,7 +276,25 @@ def check_electron_flow(page):
     page.locator("#representation-options > summary").click()
     flow.check()
     page.locator("#settings-close").click()
-    assert page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
+    assert page.evaluate("""() => {
+      const sample = progress => {
+        const panel = {left: 0, width: 0, baseline: 0, atomScale: 1, centerX: 0, energyScale: 0, proteinShift: 0};
+        const scene = sampleReactionScene(state.data.steps[6], panel, progress);
+        return reactivityCues(scene, true);
+      };
+      const incoming = bondKey('ntbridge', 'moveP');
+      const outgoing = bondKey('so1', 'moveP');
+      const setup = sample(.28);
+      const early = sample(.43);
+      const late = sample(.60);
+      const product = sample(.78);
+      return setup.sites.get('moveP').sign === 'δ+' && setup.sites.get('ntbridge').sign === '−'
+        && early.bonds.get(incoming).anchor === 'ntbridge' && early.bonds.get(outgoing).anchor === 'so1'
+        && early.bonds.get(incoming).reach < late.bonds.get(incoming).reach
+        && early.bonds.get(outgoing).reach > late.bonds.get(outgoing).reach
+        && late.sites.has('moveP') && product.bonds.size === 0 && product.sites.size === 0;
+    }""")
+    assert not page.evaluate("atomHitAreas.some(hit => hit.description === 'Transferring electron pair')")
     page.locator("#settings-open").click()
     flow.uncheck()
     page.locator("#settings-close").click()
@@ -288,12 +306,13 @@ def check_electron_flow(page):
       const transit = sampleReactionScene(step, panel, .40);
       const product = sampleReactionScene(step, panel, .53);
       const hydrogen = scene => scene.positions.get('hydride');
-      const flow = activeElectronFlow(adduct, false);
+      const flow = activeElectronFlow(adduct);
       return {
         displayedOH: adduct.positions.get('relayH').opacity === 1 &&
           adduct.bonds.some(bond => bond.b === 'relayH' && bond.a === 'scarbonyl' && bond.order === 1),
         curved: hydrogen(transit).y > Math.max(hydrogen(adduct).y, hydrogen(product).y) + 15,
         hasPreattackBond: electronBondReplacements(flow).has(bondKey('sc1', 'hydride')),
+        warmerGlowGrows: flow[0].glow > activeElectronFlow(sampleReactionScene(step, panel, .247))[0].glow,
         noHydrideBondsInTransit: transit.bonds.every(bond => bond.order === 0 ||
           (bond.a !== 'hydride' && bond.b !== 'hydride')),
         sameSize: ballRadius(hydrogen(adduct), 1) === ballRadius(adduct.positions.get('releasedH'), 1),

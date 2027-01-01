@@ -1,6 +1,6 @@
-const donorInk = "#be7130";
-const acceptorInk = "#6c9dde";
-const electronPaper = { pair: ["#d89529", "#6d3616"], single: ["#892d28", "#682019"] };
+const donorInk = "#b75f29";
+const acceptorInk = "#397dc0";
+const electronPaper = { pair: ["#f5a021", "#572d12"], single: ["#a34036", "#ffe7d8"] };
 
 // A bond has an axis with no preferred end. Keep the pair's rotation on that axis.
 function bondAxis(angle) {
@@ -27,25 +27,24 @@ function electronEndpoint(scene, ids, frame, radius) {
     span: Math.max(radius, length - start - end), angle, key, from, to, pi };
 }
 
-function activeElectronFlow(scene, showMechanism) {
+function activeElectronFlow(scene) {
   const active = [];
   const radius = Math.max(2.6, 3.9 * scene.scale);
   for (const flow of scene.step.electronFlow ?? []) {
-    const lead = flow.redox ? .035 : 0;
-    if ((!showMechanism && !flow.redox) || scene.progress < flow.start - lead || scene.progress >= flow.end) continue;
+    if (!(flow.redox || flow.count === 1) || scene.progress < flow.start - .035 || scene.progress >= flow.end) continue;
     const before = scene.step.frames.findLast(frame => frame.t <= flow.start);
     const after = scene.step.frames.find(frame => frame.t >= flow.end);
     const source = electronEndpoint(scene, flow.from, before, radius);
     const target = electronEndpoint(scene, flow.to, after, radius);
-    const acceptor = flow.acceptor && scene.positions.get(flow.acceptor);
     const carrier = flow.via && scene.positions.get(flow.via);
     if (!source || !target || (flow.via && !carrier)) continue;
     const t = Math.max(0, (scene.progress - flow.start) / (flow.end - flow.start));
     const arrival = intervalProgress(t, .77, .99);
     const departure = intervalProgress(t, .05, .29);
-    const strength = (lead ? intervalProgress(scene.progress, flow.start - lead, flow.start)
-      : intervalProgress(t, .02, .18)) * (1 - intervalProgress(t, .94, 1));
-    active.push({ flow, source, target, acceptor, carrier, t, arrival, departure, strength, radius });
+    const strength = intervalProgress(scene.progress, flow.start - .035, flow.start) * (1 - intervalProgress(t, .94, 1));
+    const glow = intervalProgress(scene.progress, flow.start - .035, lerp(flow.start, flow.end, .17))
+      * (1 - intervalProgress(t, .74, 1));
+    active.push({ flow, source, target, carrier, t, arrival, departure, strength, radius, glow });
   }
   return active;
 }
@@ -58,18 +57,6 @@ function electronBondReplacements(active) {
     if (target.key) bonds.set(target.key, target);
   }
   return bonds;
-}
-
-function markReactiveSite(site, color, scale, amount) {
-  const radius = Math.max(5, ballRadius(site, scale) * .86);
-  const light = ctx.createRadialGradient(site.x, site.y, 0, site.x, site.y, radius);
-  light.addColorStop(0, color + "c2");
-  light.addColorStop(.46, color + "8c");
-  light.addColorStop(1, color + "00");
-  ctx.save();
-  ctx.globalAlpha *= amount;
-  dot(site.x, site.y, radius, light);
-  ctx.restore();
 }
 
 function lonePairPosition(site, toward, scale, radius) {
@@ -100,25 +87,22 @@ function drawElectronPacket(point, count, radius, angle, bondLength, shape, scal
   ctx.globalAlpha *= alpha;
   ctx.translate(point.x, point.y);
   ctx.rotate(angle);
-  paintCardstock(path, paper, scale);
+  paintCardstock(path, paper, scale, "nonzero", undefined, .14);
   for (let i = 0; i < count; i += 1) {
     const x = (i - (count - 1) / 2) * half * .92;
-    drawLettering("−", x, 0, Math.min(lobe * 1.5, half * .72), lobe * 1.9, ink, scale);
+    drawLettering("−", x, 0, Math.min(lobe * 1.65, half * .82), lobe * 2, ink, scale, false);
   }
   ctx.restore();
   if (alpha > .45) atomHitAreas.push({ ...point, r: half, description, tooltipColor: paper });
 }
 
 function drawElectronFlow(scene, view, active) {
-  const showMechanism = ui["show-electron-flow"].checked;
   const { scale } = scene;
-  for (const { flow, source, target, acceptor, carrier, t, arrival, departure, strength, radius } of active) {
-    if (showMechanism && acceptor && t < .53) {
-      const cue = 1 - intervalProgress(t, .19, .53);
-      if (!source.key && !atomCharge(scene.selected, flow.from[0])) markReactiveSite(source, donorInk, scale, cue);
-      if (!atomCharge(scene.selected, flow.acceptor)) markReactiveSite(acceptor, acceptorInk, scale, cue);
-    }
-    const expanded = view === "balls";
+  for (const event of active) {
+    const { flow, carrier, t, arrival, departure, strength, radius } = event;
+    const source = scene.electronPorts?.get(event.source.key) ?? event.source;
+    const target = scene.electronPorts?.get(event.target.key) ?? event.target;
+    const expanded = view !== "skeletal";
     const alpha = expanded ? strength : strength * intervalProgress(t, .06, .24);
     if (alpha < .01) continue;
     const travel = intervalProgress(t, .19, .85);
@@ -138,6 +122,17 @@ function drawElectronFlow(scene, view, active) {
     const shape = anchor.key && expanded ? fromBond ? 1 - departure : arrival : 0;
     const description = carrier ? "Hydride’s electron pair · two electrons travel with hydrogen"
       : flow.count === 1 ? "Transferring electron" : "Transferring electron pair";
-    drawElectronPacket(point, flow.count, radius, bondAxis(anchor.angle) * shape, anchor.span, shape, scale, alpha, description);
+    if (expanded) {
+      drawElectronPacket(point, flow.count, radius, bondAxis(anchor.angle) * shape, anchor.span, shape, scale, alpha, description);
+    } else {
+      const size = Math.max(9, 10 * scale);
+      const paper = flow.count === 1 ? electronPaper.single[0] : electronPaper.pair[0];
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      drawLettering(flow.count === 1 ? "e⁻" : "2e⁻", point.x, point.y + size * .3, size * 2.3, size,
+        flow.count === 1 ? "#842f29" : "#9c4e15", scale, false);
+      ctx.restore();
+      if (alpha > .45) atomHitAreas.push({ x: point.x, y: point.y + size * .3, r: size, description, tooltipColor: paper });
+    }
   }
 }

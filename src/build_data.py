@@ -528,6 +528,7 @@ explorer = template.replace("<!-- DATA -->", inlined).replace("/* MOLECULE RENDE
 explorer = explorer.replace("/* OVERVIEW SCRIPT */", overview_script).replace("/* OVERVIEW STYLE */", overview_style)
 explorer = explorer.replace("/* CASCADE SCENE */", cascade_scene)
 explorer = explorer.replace("/* ELECTRON FLOW */", electron_flow)
+explorer = explorer.replace("/* REACTIVITY */", (ROOT / "reactivity.js").read_text(encoding="utf-8"))
 explorer = explorer.replace("/* IVORY PAPER */", f'url("data:image/webp;base64,{paper}")')
 parser = ArgumentParser(description="Build the self-contained PaperLab site.")
 parser.add_argument("--preview", type=Path, help="Also write a copy at this local preview path.")

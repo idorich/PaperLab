@@ -423,7 +423,7 @@
           </select>
         </div>
         <div class="options">
-          <label data-tooltip="Warm marks electron donors. Blue marks acceptors. The moving minus signs show the electrons involved."><input id="show-electron-flow" type="checkbox"> Highlight nucleophiles and electrophiles</label>
+          <label data-tooltip="Warm marks electron-rich sites. Blue marks electron-poor sites. δ indicates a partial charge. Warm dashed bonds grow from the attacker or retract toward a leaving atom."><input id="show-electron-flow" type="checkbox"> Highlight nucleophiles and electrophiles</label>
         </div>
       </div>
     </details>
@@ -500,7 +500,7 @@
           <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
           <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
           <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
-          <p>Optional <code>electronFlow</code> lists annotated electron transfers. Each transfer has <code>start</code> and <code>end</code> progress, a <code>count</code> of 1 or 2, and <code>from</code> and <code>to</code> atom IDs or pairs of bond endpoints. Use <code>via</code> to carry the packet with an atom, <code>acceptor</code> to mark the reaction site, and <code>redox</code> to show the transfer in the default view.</p>
+          <p>Optional <code>electronFlow</code> lists annotated electron transfers. Each transfer has <code>start</code> and <code>end</code> progress, a <code>count</code> of 1 or 2, and <code>from</code> and <code>to</code> atom IDs or pairs of bond endpoints. Redox and single-electron transfers show particles. Other entries show directional bonds when the reactivity setting is on, with charge cues at the donor and the annotated <code>acceptor</code>. Use <code>via</code> to carry a particle with an atom.</p>
           <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
           <p>Optional <code>visuals.shapes</code> assigns atom IDs to cutouts. Set <code>ports</code> to pin an attachment to a polygon vertex, or use a <code>backbone</code> shape with a <code>trace</code> of atom IDs to follow the selected bonds. A backbone’s optional <code>collapsedRings</code> declares compact ring views at selected keyframes. A frame can also supply its own layout before a molecule splits. Earlier files with <code>visuals.groups</code> or <code>visuals.molecules</code> still load.</p>
         </details>
@@ -1609,11 +1609,13 @@ function drawSceneLabels(scene, view, coupledLabels = true) {
 
 /* MOLECULE RENDERERS */
 /* ELECTRON FLOW */
+/* REACTIVITY */
 
 function drawScene(step, panel) {
   const view = moleculeView();
   const scene = sampleReactionScene(step, panel, state.progress);
-  const electronFlow = activeElectronFlow(scene, ui["show-electron-flow"].checked);
+  scene.reactivity = reactivityCues(scene, ui["show-electron-flow"].checked);
+  const electronFlow = activeElectronFlow(scene);
   if (ui.ranges.checked) drawMoleculeRanges(step, panel, scene.offset);
   if (step.protein) {
     const proteinGlyph = sceneGlyphs(scene, view)?.find(glyph => glyph.members.includes(step.protein.anchor));
@@ -1625,6 +1627,7 @@ function drawScene(step, panel) {
   drawAtomTrace(scene, view, detailAtomTrack());
   drawSceneLabels(scene, view);
   drawElectronFlow(scene, view, electronFlow);
+  drawReactivityLabels(scene, view);
 }
 
 function syncMechanismCaption(step, visible) {

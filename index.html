@@ -534,7 +534,7 @@
           </select>
         </div>
         <div class="options">
-          <label data-tooltip="Warm marks electron donors. Blue marks acceptors. The moving minus signs show the electrons involved."><input id="show-electron-flow" type="checkbox"> Highlight nucleophiles and electrophiles</label>
+          <label data-tooltip="Warm marks electron-rich sites. Blue marks electron-poor sites. δ indicates a partial charge. Warm dashed bonds grow from the attacker or retract toward a leaving atom."><input id="show-electron-flow" type="checkbox"> Highlight nucleophiles and electrophiles</label>
         </div>
       </div>
     </details>
@@ -611,7 +611,7 @@
           <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
           <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
           <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
-          <p>Optional <code>electronFlow</code> lists annotated electron transfers. Each transfer has <code>start</code> and <code>end</code> progress, a <code>count</code> of 1 or 2, and <code>from</code> and <code>to</code> atom IDs or pairs of bond endpoints. Use <code>via</code> to carry the packet with an atom, <code>acceptor</code> to mark the reaction site, and <code>redox</code> to show the transfer in the default view.</p>
+          <p>Optional <code>electronFlow</code> lists annotated electron transfers. Each transfer has <code>start</code> and <code>end</code> progress, a <code>count</code> of 1 or 2, and <code>from</code> and <code>to</code> atom IDs or pairs of bond endpoints. Redox and single-electron transfers show particles. Other entries show directional bonds when the reactivity setting is on, with charge cues at the donor and the annotated <code>acceptor</code>. Use <code>via</code> to carry a particle with an atom.</p>
           <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
           <p>Optional <code>visuals.shapes</code> assigns atom IDs to cutouts. Set <code>ports</code> to pin an attachment to a polygon vertex, or use a <code>backbone</code> shape with a <code>trace</code> of atom IDs to follow the selected bonds. A backbone’s optional <code>collapsedRings</code> declares compact ring views at selected keyframes. A frame can also supply its own layout before a molecule splits. Earlier files with <code>visuals.groups</code> or <code>visuals.molecules</code> still load.</p>
         </details>
@@ -1758,24 +1758,21 @@ function ballRadius(atom, scale) {
   return atom.element === "H" ? Math.max(3.6, 5.6 * scale) : (atoms[atom.element] ?? atoms.C)[1] * scale;
 }
 
-function drawChargeGlow(x, y, radius) {
-  const glow = ctx.createRadialGradient(x, y, 0, x, y, radius * .87);
-  glow.addColorStop(0, "#d4e8ffb8");
-  glow.addColorStop(.44, "#bedbff73");
-  glow.addColorStop(1, "#bedbff00");
-  dot(x, y, radius * .87, glow);
+function drawChargeGlow(x, y, radius, color, amount) {
+  if (amount <= .001) return;
+  const edge = radius * lerp(.18, .89, amount);
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, edge);
+  glow.addColorStop(0, color + "e0");
+  glow.addColorStop(.48, color + "99");
+  glow.addColorStop(1, color + "00");
+  ctx.save();
+  ctx.globalAlpha *= amount;
+  dot(x, y, edge, glow);
+  ctx.restore();
 }
 
 function protonRadius(scale) {
   return Math.max(5.6, 6.8 * scale);
-}
-
-function drawProton(x, y, scale) {
-  const radius = protonRadius(scale);
-  const path = new Path2D();
-  path.arc(x, y, radius, 0, Math.PI * 2);
-  paintCardstock(path, atoms.H[0], scale);
-  drawLettering("+", x, y, radius * 1.55, radius * 1.73, ink.H, scale);
 }
 
 function moleculeBondColor(a, b) {
@@ -1827,7 +1824,8 @@ function drawBallAndStick(scene, highlights = [], electronFlow = []) {
       const dy = Math.cos(angle) * 2.65 * scale;
       drawBond({ x: from.x + dx, y: from.y + dy }, { x: to.x + dx, y: to.y + dy }, 1,
         moleculeBondColor(from, to), scale);
-    } else if (!replacement) {
+    } else if (!replacement && !drawReactivityBond(scene, a, b, from, to, moleculeBondColor(from, to),
+      Math.max(1.4, 2.9 * scale), "balls")) {
       drawBond(from, to, order, moleculeBondColor(from, to), scale);
     }
     ctx.restore();
@@ -1841,22 +1839,36 @@ function drawBallAndStick(scene, highlights = [], electronFlow = []) {
       continue;
     }
     const { x, y, protein } = atom;
-    const active = electronFlow.find(event => event.flow.chargeSite === id && scene.progress >= event.flow.start);
+    const active = electronFlow.find(event => event.flow.chargeSite === id);
     const chargedFrame = active ? scene.step.frames.findLast(frame => frame.t <= active.flow.start) : scene.selected;
     const charge = atomCharge(chargedFrame, id);
     const hydrogen = atom.element === "H";
     const proton = hydrogen && charge === "+" && !bonds.some(bond => bond.order > .12 && (bond.a === id || bond.b === id));
     const r = ballRadius(atom, scale);
     const fill = hydrogen ? "#78b5a6" : protein ? proteinAtoms[atom.element] ?? "#81817d" : (atoms[atom.element] ?? atoms.C)[0];
+    const cue = scene.reactivity?.sites.get(id);
     ctx.save();
     ctx.globalAlpha *= opacity;
     dot(x + .7 * scale, y + 1.4 * scale, r, "#302b222e");
     dot(x, y, r, fill);
-    if (active && charge) drawChargeGlow(x, y, r);
-    if (proton || (!hydrogen && charge)) {
-      const color = hydrogen ? ink.H : changingCharge(scene.step, id) ? "#fffaf0"
-        : protein ? "#464745" : ink[atom.element] ?? "#343634";
-      drawLettering(charge, x, y, r * 1.58, r * 1.68, color, scale);
+    if (active && charge) drawChargeGlow(x, y, r, "#ffab44", active.glow);
+    if (cue) drawChargeGlow(x, y, r, cue.kind === "acceptor" ? "#80bfff" : "#ffac4b", cue.amount);
+    const formal = proton || !hydrogen ? charge : "";
+    if (formal || cue) {
+      const reacts = changingCharge(scene.step, id);
+      const phosphateOxygen = atom.element === "O" && bonds.some(bond =>
+        bond.order > .5 && (bond.a === id && positions.get(bond.b).element === "P"
+          || bond.b === id && positions.get(bond.a).element === "P"));
+      const spectator = hydrogen ? ink.H : protein || phosphateOxygen ? "#4c403d" : ink[atom.element] ?? "#343634";
+      const color = reacts && !hydrogen ? mixWithPaper(fill, .72) : spectator;
+      if (formal && (!cue || formal === cue.sign || cue.amount < .12)) {
+        drawLettering(formal, x, y, r * 1.58, r * 1.68, color, scale, false);
+      } else if (cue) {
+        ctx.globalAlpha *= cue.amount;
+        const partial = cue.sign.startsWith("δ");
+        const siteInk = partial ? cue.kind === "acceptor" ? "#173d60" : "#54260f" : mixWithPaper(fill, .72);
+        drawLettering(cue.sign, x, y, r * 1.61, r * (partial ? 1.18 : 1.68), siteInk, scale, false);
+      }
     }
     ctx.restore();
     const description = proton ? atomDescription(scene, id, atom) + " · Proton (H⁺)"
@@ -2010,6 +2022,8 @@ function drawSkeletal(scene, highlights = []) {
     const order = lerp(startOrders.get(key) ?? start, endOrders.get(key) ?? end, ratio);
     const from = points.get(a);
     const to = points.get(b);
+    ctx.globalAlpha = alpha * Math.min(from.opacity ?? 1, to.opacity ?? 1);
+    if (drawReactivityBond(scene, a, b, from, to, moleculeBondColor(from, to), Math.max(1.2, 1.85 * scale), "labels")) continue;
     const side = order > 1 && order <= 2 ? ringSide(neighbors, points, a, b) : 0;
     for (const stroke of skeletalBondStrokes(from, to, order, side, scale)) {
       ctx.globalAlpha = alpha * stroke.opacity * Math.min(from.opacity ?? 1, to.opacity ?? 1);
@@ -2024,13 +2038,15 @@ function drawSkeletal(scene, highlights = []) {
     const opacity = atom.opacity ?? 1;
     if (opacity <= .002) continue;
     ctx.globalAlpha = alpha * opacity;
-    const proton = atom.element === "H" && atom.text === "H⁺";
-    if (proton) drawProton(atom.x, atom.y, scale);
-    else if (atom.text) {
+    const cue = scene.reactivity?.sites.get(id);
+    if (cue && atomCharge(selected, id) === cue.sign) {
+      drawChargeGlow(atom.x, atom.y, fontSize * .84, cue.kind === "acceptor" ? "#85bbf3" : "#ffb350", cue.amount);
+    }
+    if (atom.text) {
       const color = atom.protein && atom.element !== "H" ? "#626260" : ink[atom.element] || "#454745";
       label(atom.text, atom.x, atom.y + .3, color, fontSize, "center", 750);
     }
-    const r = proton ? protonRadius(scale) : atom.text ? Math.max(atom.halfWidth, atom.halfHeight) : Math.max(4, 4 * scale);
+    const r = atom.text ? Math.max(atom.halfWidth, atom.halfHeight) : Math.max(4, 4 * scale);
     if (opacity > .15) atomHitAreas.push({ id, x: atom.x, y: atom.y, r, element: atom.element, description: atomDescription(scene, id, atom) });
   }
   ctx.restore();
@@ -2133,9 +2149,9 @@ function glyphPath(shape, x, y, radius) {
   return path;
 }
 
-function cutoutColor(hex) {
+function mixWithPaper(hex, paperMix) {
   const channels = [1, 3, 5].map((index, i) =>
-    Math.round(lerp(parseInt(hex.slice(index, index + 2), 16), [251, 248, 241][i], .5)));
+    Math.round(lerp(parseInt(hex.slice(index, index + 2), 16), [251, 248, 241][i], paperMix)));
   return "rgb(" + channels.join(", ") + ")";
 }
 
@@ -2195,7 +2211,7 @@ function cardstockGrain(stock = "cut") {
   return paperPatterns.get(stock);
 }
 
-function drawLettering(text, x, y, room, size, color, scale) {
+function drawLettering(text, x, y, room, size, color, scale, inset = true) {
   ctx.font = "700 " + size + "px system-ui, sans-serif";
   size *= Math.min(1, room / ctx.measureText(text).width);
   ctx.font = "700 " + size + "px system-ui, sans-serif";
@@ -2205,9 +2221,11 @@ function drawLettering(text, x, y, room, size, color, scale) {
     actualBoundingBoxAscent: a, actualBoundingBoxDescent: d } = ctx.measureText(text);
   const left = x + (l - r) / 2;
   const baseline = y + (a - d) / 2;
-  ctx.fillStyle = "#fffaf189";
-  ctx.fillText(text, left, baseline + Math.max(.55, .7 * scale));
-  ctx.fillStyle = color + "df";
+  if (inset) {
+    ctx.fillStyle = "#fffaf189";
+    ctx.fillText(text, left, baseline + Math.max(.55, .7 * scale));
+  }
+  ctx.fillStyle = inset ? color + "df" : color;
   ctx.fillText(text, left, baseline);
 }
 
@@ -2222,7 +2240,7 @@ function paintOutline(path, { color, radius }, rule = "nonzero") {
   ctx.restore();
 }
 
-function paintCardstock(path, base, scale, rule = "nonzero", outline) {
+function paintCardstock(path, base, scale, rule = "nonzero", outline, paperMix = .5) {
   if (outline) {
     paintOutline(path, outline, rule);
     return;
@@ -2232,7 +2250,7 @@ function paintCardstock(path, base, scale, rule = "nonzero", outline) {
   ctx.shadowOffsetX = .25 * scale;
   ctx.shadowOffsetY = Math.max(1, 1.55 * scale);
   ctx.shadowBlur = Math.max(1.3, 2.2 * scale);
-  ctx.fillStyle = cutoutColor(base);
+  ctx.fillStyle = mixWithPaper(base, paperMix);
   ctx.fill(path, rule);
   ctx.shadowColor = "transparent";
   ctx.fillStyle = cardstockGrain();
@@ -2302,7 +2320,8 @@ function drawGlyph(glyph, scale, outline) {
     const fused = spec.shape === "fused";
     const room = radius * (fused ? .96 : spec.shape === "pill" ? 2.19 : 1.55);
     const size = proton ? radius * 1.73 : Math.min((fused ? 12.5 : 16) * scale, radius * (text.length === 1 ? .91 : .61));
-    drawLettering(text, x + (fused ? fusedHexagonCenter * radius : 0), y, room, size, color, scale);
+    drawLettering(text, x + (fused ? fusedHexagonCenter * radius : 0), y, room, size, color, scale,
+      !proton && !/[⁺⁻]$/u.test(text));
   }
   ctx.restore();
   const r = radius * (spec.shape === "pill" || spec.shape === "fused" ? 1.3 : 1);
@@ -2515,10 +2534,23 @@ function drawGlyphLink(a, b, atomA, atomB, order, scene, outline) {
   const source = a.spec.shape === "backbone" ? aVertex : a;
   const target = b.spec.shape === "backbone" ? bVertex : b;
   if ((to.x - from.x) * (target.x - source.x) + (to.y - from.y) * (target.y - source.y) <= 0) return;
+  const key = bondKey(atomA, atomB);
+  if (!outline && scene.electronLinks.has(key)) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    scene.electronPorts.set(key, { ...blendPoint(from, to, .5), key,
+      span: Math.hypot(dx, dy) + 1.2 * scene.scale, angle: Math.atan2(dy, dx) });
+    const replacement = scene.electronBonds.get(key);
+    if (replacement && !replacement.pi) return;
+    if (replacement) order = Math.min(1, order);
+  }
   const strip = a.spec.shape === "backbone" || b.spec.shape === "backbone";
   ctx.save();
   ctx.globalAlpha *= alpha;
-  drawBond(from, to, strip ? order : Math.min(1, order), moleculeBondColor(a, b), scene.scale, 1.85, outline);
+  const color = moleculeBondColor(a, b);
+  if (outline || !drawReactivityBond(scene, atomA, atomB, from, to, color, Math.max(1.4, 1.85 * scene.scale))) {
+    drawBond(from, to, strip ? order : Math.min(1, order), color, scene.scale, 1.85, outline);
+  }
   ctx.restore();
 }
 
@@ -2530,9 +2562,13 @@ function sceneGlyphs(scene, view) {
   if (view === "shapes") return scene.glyphs ?? shapeLayout(scene.selected.visuals) ?? shapeLayout(scene.step.visuals);
 }
 
-function drawMoleculeShapes(scene, highlights = []) {
+function drawMoleculeShapes(scene, highlights = [], electronFlow = []) {
   const { step, scale, positions, frameIndex, bonds } = scene;
   const specs = sceneGlyphs(scene, "shapes") ?? stableFragments(step);
+  const electronBonds = electronBondReplacements(electronFlow);
+  const electronLinks = new Set(electronFlow.flatMap(({ source, target }) => [source.key, target.key]).filter(Boolean));
+  const electronPorts = new Map();
+  if (electronLinks.size) scene.electronPorts = electronPorts;
   const owners = new Map();
   const visibility = new Map();
   const collapses = specs.map(spec => ringCollapse(spec, scene));
@@ -2555,7 +2591,7 @@ function drawMoleculeShapes(scene, highlights = []) {
       y: center.reduce((sum, atom) => sum + atom.y, 0) / center.length };
   });
   const tabs = oxygenTabs(scene, glyphs, owners);
-  const linkedScene = { ...scene, oxygenTabs: tabs };
+  const linkedScene = { ...scene, oxygenTabs: tabs, electronBonds, electronLinks, electronPorts };
   const tabOpacity = new Map();
   for (const tab of tabs.values()) {
     if (!tab.phosphate) tabOpacity.set(tab.tip, (tabOpacity.get(tab.tip) ?? 1) * (1 - tab.amount));
@@ -2565,7 +2601,9 @@ function drawMoleculeShapes(scene, highlights = []) {
     const includes = id => !members || members.has(id);
     for (const { a, b, order } of bonds) {
       const from = owners.get(a), to = owners.get(b);
-      if (from !== to && order > .025 && includes(a) && includes(b)) {
+      const key = bondKey(a, b);
+      if (from !== to && (order > .025 || electronLinks.has(key) || linkedScene.reactivity?.bonds.has(key))
+        && includes(a) && includes(b)) {
         drawGlyphLink(glyphs[from], glyphs[to], a, b, order, linkedScene, outline);
       }
     }
@@ -2603,9 +2641,9 @@ const moleculeRenderers = {
   shapes: drawMoleculeShapes,
 };
 
-const donorInk = "#be7130";
-const acceptorInk = "#6c9dde";
-const electronPaper = { pair: ["#d89529", "#6d3616"], single: ["#892d28", "#682019"] };
+const donorInk = "#b75f29";
+const acceptorInk = "#397dc0";
+const electronPaper = { pair: ["#f5a021", "#572d12"], single: ["#a34036", "#ffe7d8"] };
 
 // A bond has an axis with no preferred end. Keep the pair's rotation on that axis.
 function bondAxis(angle) {
@@ -2632,25 +2670,24 @@ function electronEndpoint(scene, ids, frame, radius) {
     span: Math.max(radius, length - start - end), angle, key, from, to, pi };
 }
 
-function activeElectronFlow(scene, showMechanism) {
+function activeElectronFlow(scene) {
   const active = [];
   const radius = Math.max(2.6, 3.9 * scene.scale);
   for (const flow of scene.step.electronFlow ?? []) {
-    const lead = flow.redox ? .035 : 0;
-    if ((!showMechanism && !flow.redox) || scene.progress < flow.start - lead || scene.progress >= flow.end) continue;
+    if (!(flow.redox || flow.count === 1) || scene.progress < flow.start - .035 || scene.progress >= flow.end) continue;
     const before = scene.step.frames.findLast(frame => frame.t <= flow.start);
     const after = scene.step.frames.find(frame => frame.t >= flow.end);
     const source = electronEndpoint(scene, flow.from, before, radius);
     const target = electronEndpoint(scene, flow.to, after, radius);
-    const acceptor = flow.acceptor && scene.positions.get(flow.acceptor);
     const carrier = flow.via && scene.positions.get(flow.via);
     if (!source || !target || (flow.via && !carrier)) continue;
     const t = Math.max(0, (scene.progress - flow.start) / (flow.end - flow.start));
     const arrival = intervalProgress(t, .77, .99);
     const departure = intervalProgress(t, .05, .29);
-    const strength = (lead ? intervalProgress(scene.progress, flow.start - lead, flow.start)
-      : intervalProgress(t, .02, .18)) * (1 - intervalProgress(t, .94, 1));
-    active.push({ flow, source, target, acceptor, carrier, t, arrival, departure, strength, radius });
+    const strength = intervalProgress(scene.progress, flow.start - .035, flow.start) * (1 - intervalProgress(t, .94, 1));
+    const glow = intervalProgress(scene.progress, flow.start - .035, lerp(flow.start, flow.end, .17))
+      * (1 - intervalProgress(t, .74, 1));
+    active.push({ flow, source, target, carrier, t, arrival, departure, strength, radius, glow });
   }
   return active;
 }
@@ -2663,18 +2700,6 @@ function electronBondReplacements(active) {
     if (target.key) bonds.set(target.key, target);
   }
   return bonds;
-}
-
-function markReactiveSite(site, color, scale, amount) {
-  const radius = Math.max(5, ballRadius(site, scale) * .86);
-  const light = ctx.createRadialGradient(site.x, site.y, 0, site.x, site.y, radius);
-  light.addColorStop(0, color + "c2");
-  light.addColorStop(.46, color + "8c");
-  light.addColorStop(1, color + "00");
-  ctx.save();
-  ctx.globalAlpha *= amount;
-  dot(site.x, site.y, radius, light);
-  ctx.restore();
 }
 
 function lonePairPosition(site, toward, scale, radius) {
@@ -2705,25 +2730,22 @@ function drawElectronPacket(point, count, radius, angle, bondLength, shape, scal
   ctx.globalAlpha *= alpha;
   ctx.translate(point.x, point.y);
   ctx.rotate(angle);
-  paintCardstock(path, paper, scale);
+  paintCardstock(path, paper, scale, "nonzero", undefined, .14);
   for (let i = 0; i < count; i += 1) {
     const x = (i - (count - 1) / 2) * half * .92;
-    drawLettering("−", x, 0, Math.min(lobe * 1.5, half * .72), lobe * 1.9, ink, scale);
+    drawLettering("−", x, 0, Math.min(lobe * 1.65, half * .82), lobe * 2, ink, scale, false);
   }
   ctx.restore();
   if (alpha > .45) atomHitAreas.push({ ...point, r: half, description, tooltipColor: paper });
 }
 
 function drawElectronFlow(scene, view, active) {
-  const showMechanism = ui["show-electron-flow"].checked;
   const { scale } = scene;
-  for (const { flow, source, target, acceptor, carrier, t, arrival, departure, strength, radius } of active) {
-    if (showMechanism && acceptor && t < .53) {
-      const cue = 1 - intervalProgress(t, .19, .53);
-      if (!source.key && !atomCharge(scene.selected, flow.from[0])) markReactiveSite(source, donorInk, scale, cue);
-      if (!atomCharge(scene.selected, flow.acceptor)) markReactiveSite(acceptor, acceptorInk, scale, cue);
-    }
-    const expanded = view === "balls";
+  for (const event of active) {
+    const { flow, carrier, t, arrival, departure, strength, radius } = event;
+    const source = scene.electronPorts?.get(event.source.key) ?? event.source;
+    const target = scene.electronPorts?.get(event.target.key) ?? event.target;
+    const expanded = view !== "skeletal";
     const alpha = expanded ? strength : strength * intervalProgress(t, .06, .24);
     if (alpha < .01) continue;
     const travel = intervalProgress(t, .19, .85);
@@ -2743,7 +2765,137 @@ function drawElectronFlow(scene, view, active) {
     const shape = anchor.key && expanded ? fromBond ? 1 - departure : arrival : 0;
     const description = carrier ? "Hydride’s electron pair · two electrons travel with hydrogen"
       : flow.count === 1 ? "Transferring electron" : "Transferring electron pair";
-    drawElectronPacket(point, flow.count, radius, bondAxis(anchor.angle) * shape, anchor.span, shape, scale, alpha, description);
+    if (expanded) {
+      drawElectronPacket(point, flow.count, radius, bondAxis(anchor.angle) * shape, anchor.span, shape, scale, alpha, description);
+    } else {
+      const size = Math.max(9, 10 * scale);
+      const paper = flow.count === 1 ? electronPaper.single[0] : electronPaper.pair[0];
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      drawLettering(flow.count === 1 ? "e⁻" : "2e⁻", point.x, point.y + size * .3, size * 2.3, size,
+        flow.count === 1 ? "#842f29" : "#9c4e15", scale, false);
+      ctx.restore();
+      if (alpha > .45) atomHitAreas.push({ x: point.x, y: point.y + size * .3, r: size, description, tooltipColor: paper });
+    }
+  }
+}
+
+function frameBondOrder(frame, key) {
+  return frame.bonds.find(([a, b]) => bondKey(a, b) === key)?.[2] ?? 0;
+}
+
+function reactivityCues(scene, enabled) {
+  if (!enabled) return;
+  const { frames, electronFlow = [] } = scene.step;
+  const bonds = new Map();
+  const sites = new Map();
+  function site(id, kind, sign, amount) {
+    if (!scene.positions.has(id) || amount <= (sites.get(id)?.amount ?? .001)) return;
+    sites.set(id, { kind, sign, amount });
+  }
+  for (const flow of electronFlow) {
+    if (flow.count !== 2 || flow.redox || electronFlow.some(redox => redox.redox &&
+      redox.start === flow.start && redox.end === flow.end)) continue;
+    const lead = Math.max(0, flow.start - Math.min(.055, (flow.end - flow.start) * .24));
+    if (scene.progress < lead || scene.progress >= flow.end) continue;
+    const before = frames.findLast(frame => frame.t <= flow.start);
+    const after = frames.find(frame => frame.t >= flow.end);
+    const ratio = Math.max(0, (scene.progress - flow.start) / (flow.end - flow.start));
+    const cueIn = intervalProgress(scene.progress, lead, Math.max(flow.start, (flow.end - flow.start) * .12));
+    const cueOut = 1 - intervalProgress(ratio, .71, 1);
+    const amount = cueIn * cueOut;
+
+    if (flow.acceptor) {
+      const donor = flow.from.find(id => flow.to.includes(id) && id !== flow.acceptor) ?? flow.from[0];
+      site(donor, "donor", atomCharge(before, donor) || "δ−", amount);
+      site(flow.acceptor, "acceptor", atomCharge(before, flow.acceptor) || "δ+", amount);
+    }
+    if (ratio <= 0) continue;
+
+    for (const [ids, forming] of [[flow.from, false], [flow.to, true]]) {
+      if (ids.length !== 2 || !ids.every(id => scene.positions.has(id))) continue;
+      const key = bondKey(...ids);
+      const start = frameBondOrder(before, key);
+      const end = frameBondOrder(after, key);
+      if (forming ? end - start < .15 : start - end < .15) continue;
+      const other = forming ? flow.from : flow.to;
+      const anchor = ids.find(id => other.includes(id) && id !== flow.acceptor) ?? ids[0];
+      const rest = Math.min(start, end);
+      const solid = forming ? intervalProgress(ratio, .69, 1) : 1 - intervalProgress(ratio, .02, .37);
+      const reach = forming ? intervalProgress(ratio, .02, .69) : 1 - intervalProgress(ratio, .21, .90);
+      const color = forming ? intervalProgress(ratio, .02, .27) * (1 - solid)
+        : (1 - solid) * (1 - intervalProgress(ratio, .82, .91));
+      bonds.set(key, { anchor, rest, solid, reach, color });
+      if (!forming && other.length === 1) {
+        const leaving = other[0];
+        const glow = intervalProgress(ratio, .52, .88) * (1 - intervalProgress(ratio, .88, 1));
+        site(leaving, "leaving", atomCharge(after, leaving) || "δ−", glow);
+      }
+    }
+  }
+  return { bonds, sites };
+}
+
+function drawReactivityBond(scene, a, b, from, to, color, width, clearance = "ports") {
+  const cue = scene.reactivity?.bonds.get(bondKey(a, b));
+  if (!cue) return false;
+  const { scale } = scene;
+  const [origin, far] = cue.anchor === a ? [from, to] : [to, from];
+  const dx = far.x - origin.x;
+  const dy = far.y - origin.y;
+  const span = Math.hypot(dx, dy);
+  if (span < .1) return true;
+  const ux = dx / span, uy = dy / span;
+  const spacing = cue.rest > .5 ? 2.65 * scale : 0;
+  function inset(point, direction) {
+    if (clearance === "balls") return Math.min(span * .47, ballRadius(point, scale));
+    if (clearance === "labels") return Math.min(span * .44, labelClearance(point, point, ux * direction, uy * direction));
+    return 0;
+  }
+  const startPad = inset(origin, 1);
+  const endPad = inset(far, -1);
+  function shift(point, along, side) {
+    return { x: point.x + ux * along - uy * side, y: point.y + uy * along + ux * side };
+  }
+  const start = shift(origin, startPad, spacing);
+  const end = shift(far, -endPad, spacing);
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.lineCap = "round";
+  if (spacing) {
+    const left = shift(origin, startPad, -spacing);
+    const right = shift(far, -endPad, -spacing);
+    line(left.x, left.y, right.x, right.y, color, width);
+  }
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * cue.solid;
+  if (cue.solid > .001) line(start.x, start.y, end.x, end.y, color, width);
+  if (cue.reach > .001 && cue.color > .001) {
+    const tip = blendPoint(start, end, cue.reach);
+    ctx.globalAlpha = alpha * cue.color;
+    ctx.setLineDash([3.2 * scale, 2.9 * scale]);
+    line(start.x, start.y, tip.x, tip.y, donorInk, width * 1.17);
+  }
+  ctx.restore();
+  return true;
+}
+
+function drawReactivityLabels(scene, view) {
+  if (view === "balls" || !scene.reactivity?.sites.size) return;
+  const { scale } = scene;
+  for (const [id, cue] of scene.reactivity.sites) {
+    if (view === "skeletal" && atomCharge(scene.selected, id) === cue.sign) continue;
+    const atom = scene.positions.get(id);
+    const size = Math.max(9, 10 * scale);
+    const cold = cue.kind === "acceptor";
+    const x = atom.x + (cold && view === "skeletal" ? size * .82 : 0);
+    const y = atom.y - size;
+    const color = cold ? acceptorInk : donorInk;
+    drawChargeGlow(x, y, size * .9, cold ? "#85bbf3" : "#ffb350", cue.amount);
+    ctx.save();
+    ctx.globalAlpha *= cue.amount;
+    drawLettering(cue.sign, x, y, size * 1.6, size, color, scale, false);
+    ctx.restore();
   }
 }
 
@@ -2751,7 +2903,8 @@ function drawElectronFlow(scene, view, active) {
 function drawScene(step, panel) {
   const view = moleculeView();
   const scene = sampleReactionScene(step, panel, state.progress);
-  const electronFlow = activeElectronFlow(scene, ui["show-electron-flow"].checked);
+  scene.reactivity = reactivityCues(scene, ui["show-electron-flow"].checked);
+  const electronFlow = activeElectronFlow(scene);
   if (ui.ranges.checked) drawMoleculeRanges(step, panel, scene.offset);
   if (step.protein) {
     const proteinGlyph = sceneGlyphs(scene, view)?.find(glyph => glyph.members.includes(step.protein.anchor));
@@ -2763,6 +2916,7 @@ function drawScene(step, panel) {
   drawAtomTrace(scene, view, detailAtomTrack());
   drawSceneLabels(scene, view);
   drawElectronFlow(scene, view, electronFlow);
+  drawReactivityLabels(scene, view);
 }
 
 function syncMechanismCaption(step, visible) {
@@ -3505,9 +3659,14 @@ function drawStation(station, time) {
     return;
   }
   const animating = active && time >= reaction.start && time < reaction.completedAt;
-  const electronFlow = animating ? activeElectronFlow(visible, ui["show-electron-flow"].checked) : [];
+  if (animating) visible.reactivity = reactivityCues(visible, ui["show-electron-flow"].checked);
+  const electronFlow = animating ? activeElectronFlow(visible) : [];
   paint(visible, { labels: active && time >= reaction.start, electronFlow });
-  if (animating) drawElectronFlow(visible, moleculeView(), electronFlow);
+  if (animating) {
+    const view = moleculeView();
+    drawElectronFlow(visible, view, electronFlow);
+    drawReactivityLabels(visible, view);
+  }
 }
 
 function prepareHandoff(move, stations) {
