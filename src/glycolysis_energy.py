@@ -82,7 +82,7 @@ def add_conditions(step):
         "note": "Approximate erythrocyte values from one published table. A positive estimate implies reverse net flux under those conditions, and near-zero estimates are sensitive to concentration measurements.",
         "source": ["Brandt · erythrocyte free-energy table", RED_CELL_SOURCE],
     }
-    if "coupling" in step:
+    if "coupling" in step and "illustration" not in step["coupling"]:
         # Use the ATP hydrolysis reference and the complementary reaction so
         # both terms use the selected condition and add up to its net ΔG.
         atp = next(group["term"] for group in step["coupling"]["groups"] if "nt" in group["prefixes"])
@@ -105,7 +105,6 @@ def add_conditions(step):
                 chemical["note"] += f" ATP⁴⁻ hydrolysis refers to {ATP_HYDROLYSIS_EQUATION}."
             elif step_id != "hk":
                 mode["note"] += " The ATP term is an approximate concentration correction to the −30.5 kJ/mol reference."
-    if "coupling" in step:
         transfer = round(sign * ERYTHROCYTE_ATP_HYDROLYSIS, 2)
         red_cell["terms"] = [[name, transfer if i == atp else round(red_cell["delta"] - transfer, 2)]
                              for i, (name, _) in enumerate(step["terms"])]

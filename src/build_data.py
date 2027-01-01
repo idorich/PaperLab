@@ -171,13 +171,13 @@ def gap_frames():
         if index == 1:
             scene.bond("scarbonyl", "relayH")
         release_x, release_y = [(px - BOND - 12, py + 9), (px - BOND - 12, py + 9),
-                                (px - BOND - 12, py + 9), (214, 92), (272, 91)][index]
+                                (px - BOND - 12, py + 9), (342, 126), (370, 122)][index]
         scene.atoms["releasedH"] = ["H", release_x, release_y, 9]
         if index < 3:
             scene.bond("pid", "releasedH")
         labels = ["G3P", "Hemithioacetal", "Thioester", "Tetrahedral adduct", "1,3-BPG"]
-        scene.label(sx - 37, 70, labels[index])
-        scene.label(nx + 45, 70, "NAD⁺" if index < 2 else "NADH")
+        scene.labels.append([sx - 37, 70, labels[index], "substrate"])
+        scene.labels.append([nx + 45, 70, "NAD⁺" if index < 2 else "NADH", "carrier"])
         if index < 3:
             scene.label(px, py + 38, "Pᵢ")
         else:
@@ -198,9 +198,9 @@ def gap_frames():
                 for id, atom in scene.atoms.items() if id.startswith("pi")
             }
             if index == 3:
-                frame["arcs"]["releasedH"] = [297, 147]
+                frame["arcs"]["releasedH"] = [397, 106]
             else:
-                frame["arcs"]["releasedH"] = [201, 99, 271, 141]
+                frame["arcs"]["releasedH"] = [348, 136, 368, 132]
         result.append(frame)
     # A playable midpoint lets the learner inspect the moving hydrogen and its pair.
     before, after = result[1:3]
@@ -449,8 +449,22 @@ steps[2]["coupling"] = {
 }
 steps[2]["protein"] = {"prefix": "base", "anchor": "basecb", "label": "Asp"}
 detailed(steps[5], gap_frames(), "hydride", GAPDH)
-steps[5]["protein"] = {"prefix": "cy", "anchor": "cyca", "label": "Cys"}
+steps[5]["protein"] = {"prefix": "cy", "anchor": "cyca", "label": "Cys", "rightSpan": 77}
 steps[5]["contextFragments"] = ["nrib"]
+steps[5]["coupling"] = {
+    "groups": [
+        {"id": "substrate", "prefixes": ["s", "p3", "cy", "relayH"], "term": 0, "label": "G3P → 1,3-BPG"},
+        {"id": "carrier", "prefixes": ["n"], "term": 1, "label": "NAD⁺ → NADH"},
+    ],
+    "transfer": {"prefix": "hydride", "from": "substrate", "to": "carrier", "start": .29, "end": .50},
+    "followers": [{"id": id, "group": "substrate", "start": .53, "end": .76, "joins": True}
+                  for id in steps[5]["frames"][0]["atoms"] if id.startswith("pi")],
+    "start": .05, "contact": [.27, .53], "end": .83,
+    "illustration": {
+        "rise": "carrier", "amount": 24,
+        "reason": "Separate redox half-reaction energies depend on the reference couple. This view uses the net ΔG for the paired reaction.",
+    },
+}
 detailed(steps[6], transfer_frames(False), "moveP", PGK, [
     ["1,3-BPG hydrolysis", -49.4], ["ATP formation from ADP + Pᵢ", 30.5],
 ])

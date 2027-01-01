@@ -339,6 +339,7 @@
             <p>The start is set to 0. Steps marked ×2 count twice.</p>
           </div>
           <p class="overview-energy-brief">Left before, right after. The start is 0. ×2 steps count twice.</p>
+          <p id="overview-illustrative-energy" hidden>Molecules follow illustrative ranges in this step. The marks still use the net ΔG.</p>
         </div>
       </div>
       <a id="overview-source" class="overview-source" target="_blank" rel="noreferrer"></a>
@@ -495,7 +496,7 @@
           <p>Edit a copy of the example JSON and load it above. A version 1 file has a <code>title</code> and a <code>steps</code> array. Each step needs an <code>id</code>, <code>enzyme</code>, and <code>equation</code>. The viewer can display a step from those fields alone.</p>
           <p>Add a <code>delta</code> in kJ/mol for standard ΔG°′. To add animation, supply ordered <code>frames</code> from 0 to 1, with atom IDs mapped to <code>[element, x, y, depth]</code> and bonds given as <code>[atomId, atomId, order]</code>. Layout coordinates use a 620-unit-wide scene centered vertically at zero. Keep the same atom IDs in every frame. Optional <code>profile</code> points describe unitless schematic barrier shapes on the same progress scale. Optional <code>terms</code> hold signed reference-reaction ΔG°′ values.</p>
           <p>Optional <code>conditions.chemical</code> and <code>conditions.cellular</code> each supply a net <code>delta</code>, a <code>note</code> and a <code>source</code> link. A cellular entry can include a short <code>context</code> naming the cell type. Include matching <code>terms</code> for independent donor and acceptor motion under those conditions. Optional <code>energyTrackY</code> sets the vertical reference for uncoupled motion.</p>
-          <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
+          <p>Optional <code>coupling</code> links molecules to energy terms and gives the transferred group and timing. For a two-part illustrative split, <code>coupling.illustration</code> supplies the rising group ID in <code>rise</code>, a positive display <code>amount</code>, and a <code>reason</code> for the tooltip. PaperLab derives both ranges from the selected net ΔG. Optional <code>protein</code> identifies the side-chain atom prefix and anchor. An <code>arcs</code> entry supplies one or two 2D control points as <code>[x, y]</code> or <code>[x1, y1, x2, y2]</code>.</p>
           <p>Optional <code>atomNames</code> maps atom IDs to hover labels. A list supplies one name per keyframe when the same atom gets a new number in a product. Optional <code>notation</code> supplies skeletal labels and drawn bond orders.</p>
           <p>Optional <code>electronFlow</code> lists annotated electron transfers. Each transfer has <code>start</code> and <code>end</code> progress, a <code>count</code> of 1 or 2, and <code>from</code> and <code>to</code> atom IDs or pairs of bond endpoints. Redox and single-electron transfers show particles. Use <code>via</code> to carry a particle with an atom.</p>
           <p>Use <code>contextFragments</code> for atom IDs that stand in for an undrawn part of a molecule. The ball-and-stick view draws a subdued shape at that attachment point. Use <code>atomNames</code> for its tooltip and <code>notation</code> for the skeletal label.</p>
@@ -566,14 +567,26 @@ function current() {
 }
 
 function stepWithEnergy(step, mode) {
-  if (mode === "biochemical") return step;
+  const illustration = step.coupling?.illustration;
+  const standard = mode === "biochemical";
+  if (standard && !illustration) return step;
   let versions = energyVersions.get(step);
   if (!versions) energyVersions.set(step, versions = {});
   if (!versions[mode]) {
     const condition = step.conditions?.[mode];
+    const delta = standard ? step.delta : condition?.delta;
+    let terms = condition?.terms;
+    if (illustration && finite(delta)) {
+      // Give both lanes opposite signs and assign any net imbalance to the larger excursion.
+      const rise = illustration.amount + Math.max(0, delta);
+      terms = [];
+      for (const group of step.coupling.groups) {
+        terms[group.term] = [group.label, group.id === illustration.rise ? rise : delta - rise];
+      }
+    }
     versions[mode] = {
-      ...step, delta: condition?.delta, terms: condition?.terms,
-      coupling: condition?.terms ? step.coupling : undefined,
+      ...step, delta, terms,
+      coupling: terms ? step.coupling : undefined,
       energyNote: condition?.note, energySource: condition?.source, energyContext: condition?.context,
     };
   }
@@ -690,12 +703,20 @@ function validate(data) {
     }
     if (step.coupling !== undefined) {
       const coupling = step.coupling;
-      requireData(coupling && Array.isArray(step.frames) && Array.isArray(step.terms)
+      const illustration = coupling?.illustration;
+      const illustrative = illustration && finite(step.delta) && finite(illustration.amount) && illustration.amount > 0
+        && string(illustration.reason) && Array.isArray(coupling.groups) && coupling.groups.length === 2
+        && coupling.groups.some(group => group?.id === illustration.rise);
+      requireData(coupling && Array.isArray(step.frames)
+        && (illustration === undefined ? Array.isArray(step.terms) : illustrative)
         && finite(coupling.start) && finite(coupling.end)
         && coupling.start >= 0 && coupling.end <= 1 && coupling.start < coupling.end
+        && (coupling.contact === undefined || Array.isArray(coupling.contact) && coupling.contact.length === 2
+          && coupling.contact.every(finite) && coupling.contact[0] > coupling.start
+          && coupling.contact[0] < coupling.contact[1] && coupling.contact[1] < coupling.end)
         && Array.isArray(coupling.groups) && coupling.groups.length >= 2
         && coupling.groups.every(group => string(group?.id) && string(group.label)
-          && Number.isInteger(group.term) && step.terms[group.term]
+          && Number.isInteger(group.term) && (illustrative ? group.term === 0 || group.term === 1 : step.terms[group.term])
           && Array.isArray(group.prefixes) && group.prefixes.length > 0 && group.prefixes.every(string))
         && new Set(coupling.groups.map(group => group.id)).size === coupling.groups.length
         && new Set(coupling.groups.map(group => group.term)).size === coupling.groups.length
@@ -717,6 +738,7 @@ function validate(data) {
     if (step.protein !== undefined) {
       const protein = step.protein;
       requireData(protein && string(protein.prefix) && string(protein.anchor) && string(protein.label)
+        && (protein.rightSpan === undefined || finite(protein.rightSpan) && protein.rightSpan > 0)
         && protein.anchor.startsWith(protein.prefix) && step.frames?.[0]?.atoms
         && Object.hasOwn(step.frames[0].atoms, protein.anchor), "Invalid protein anchor for " + step.id + ".");
     }
@@ -939,10 +961,12 @@ function updateEnergyDisplay() {
   ui["overall-label"].hidden = !available && !step.profile;
   ui["term-list"].replaceChildren();
   const terms = step.terms ? [...step.terms, ["Net reaction", step.delta]] : [];
-  for (const [label, value] of terms) {
+  for (const [index, [label, value]] of terms.entries()) {
     const direction = value > 0 ? "up" : "down";
     const term = node("div", undefined, "term");
-    term.append(node("span", label), node("strong", signed(value, 2), direction));
+    const illustrative = step.coupling?.illustration && index < step.terms.length;
+    term.append(node("span", illustrative ? label + " (est)" : label), node("strong", signed(value, 2), direction));
+    if (illustrative) term.dataset.tooltip = illustrativeEnergyHelp(step, value);
     ui["term-list"].append(term);
   }
   updateOptions();
@@ -988,7 +1012,8 @@ function updateOptions() {
   ui["ranges-label"].hidden = !finite(step.delta) || !step.frames && !hasGraph;
   ui.terms.hidden = !step.terms;
   const notes = [];
-  if (step.coupling) notes.push("The colored traces show hypothetical reference reactions. Their endpoint changes add up to the net ΔG. The animation depicts direct phosphoryl transfer.");
+  if (step.coupling?.illustration) notes.push(illustrativeEnergyHelp(step));
+  else if (step.coupling) notes.push("The colored traces show hypothetical reference reactions. Their endpoint changes add up to the net ΔG. The animation depicts direct phosphoryl transfer.");
   if (finite(step.delta)) notes.push("The signed net ΔG is for the forward reaction under the selected conditions. Starting heights are display offsets, and the dots interpolate between endpoints.");
   if (!step.coupling && step.frames && finite(step.delta)) notes.push("The scene follows the net endpoint change as a unit.");
   if (ui.ranges.checked && finite(step.delta) && (step.frames || hasGraph)) {
@@ -1033,7 +1058,7 @@ function panelLayout(step, left, top, width, height) {
   const reserve = Math.min(100, height * .44);
   const single = netTrack(step);
   return { left, top, width, height, baseline,
-    energyScale: step.coupling ? (height - reserve) / max
+    energyScale: step.coupling?.illustration ? height * .29 / max : step.coupling ? (height - reserve) / max
       : single ? height * .26 / Math.max(2, max) : height * .285 / Math.max(50, max) };
 }
 
@@ -1175,7 +1200,9 @@ function fitMoleculeScale(step, panel) {
     if (delta > 0) uplifts.push({ delta, upper });
   }
   let proteinShift = 0;
-  if (step.protein && uplifts.length) {
+  const proteinFollowsLane = step.protein && step.coupling.groups.some(group =>
+    group.prefixes.some(prefix => step.protein.anchor.startsWith(prefix)));
+  if (step.protein && uplifts.length && !proteinFollowsLane) {
     const residue = Object.entries(step.frames[0].atoms).filter(([id]) => id.startsWith(step.protein.prefix));
     const topOfResidue = Math.min(...residue.map(([, [element, , y]]) => y - (atoms[element] ?? atoms.C)[1]));
     const bottomOfResidue = Math.max(...residue.map(([, [element, , y]]) => y + (atoms[element] ?? atoms.C)[1]));
@@ -1197,7 +1224,11 @@ function intervalProgress(progress, start, end) {
 
 function transferProgress(step, progress) {
   if (!step.coupling) return ease(progress);
-  const { start, end } = step.coupling;
+  const { start, end, contact } = step.coupling;
+  if (contact) {
+    // The centered lanes meet halfway so both partners can stay aligned during the transfer.
+    return .5 * (intervalProgress(progress, start, contact[0]) + intervalProgress(progress, contact[1], end));
+  }
   return intervalProgress(progress, start, end);
 }
 
@@ -1273,11 +1304,17 @@ function couplingTerms(step) {
   });
 }
 
+function illustrativeEnergyHelp(step, value) {
+  const { reason } = step.coupling.illustration;
+  const heading = value === undefined ? "Illustrative energy ranges" : "Illustrative range " + signed(value, 2) + " kJ/mol";
+  return `${heading}\n${reason}\nThe display ranges are assigned to show opposite directions. Their signed values add up to the net ΔG (${signed(step.delta, 2)} kJ/mol).`;
+}
+
 function termTraces(step) {
   if (!ui["terms-toggle"].checked) return [];
   const colors = new Set();
   return couplingTerms(step).map(term => {
-    const dash = colors.has(term.color) ? [7, 3] : [];
+    const dash = step.coupling.illustration || colors.has(term.color) ? [7, 3] : [];
     colors.add(term.color);
     return { ...term, dash };
   });
@@ -1292,9 +1329,9 @@ function drawRangeMarker(x, start, end, color) {
   ctx.restore();
 }
 
-function registerRangeTooltip(x, start, end, value, color) {
+function registerRangeTooltip(x, start, end, value, color, text = signed(value) + " kJ/mol") {
   energyHitAreas.push({ left: x - 7, right: x + 7, top: Math.min(start, end) - 5,
-    bottom: Math.max(start, end) + 5, text: signed(value) + " kJ/mol", color });
+    bottom: Math.max(start, end) + 5, text, color });
 }
 
 function drawMoleculeRanges(step, panel, offset) {
@@ -1343,7 +1380,13 @@ function drawMoleculeRanges(step, panel, offset) {
     ctx.fillRect(laneLeft, Math.min(start, end), laneRight - laneLeft, Math.abs(end - start));
     const markerX = onLeft ? laneLeft + 5 : laneRight - 5;
     drawRangeMarker(markerX, start, end, color);
-    registerRangeTooltip(markerX, start, end, value, color);
+    const text = step.coupling?.illustration ? illustrativeEnergyHelp(step, value) : undefined;
+    registerRangeTooltip(markerX, start, end, value, color, text);
+    if (text) {
+      energyHitAreas.push({ left: laneLeft - 4, right: laneRight + 4, top: Math.min(start, end) - 4,
+        bottom: Math.max(start, end) + 4, text, color, hit: (x, y) =>
+          Math.min(Math.abs(x - laneLeft), Math.abs(x - laneRight), Math.abs(y - start), Math.abs(y - end)) <= 4 });
+    }
   }
 }
 
@@ -1379,8 +1422,9 @@ function drawEnergyEndpoints(step, panel) {
   const x1 = left + width - 20;
   const xAt = t => lerp(x0, x1, t);
   const x = xAt(state.progress);
+  const illustration = step.coupling?.illustration;
   const series = [
-    { name: "Net ΔG", equation: step.equation, value: step.delta, color: C.net, dash: [3, 4] },
+    { name: "Net ΔG", equation: step.equation, value: step.delta, color: C.net, dash: illustration ? [] : [3, 4] },
     ...termTraces(step),
   ];
   const wide = width >= 255;
@@ -1389,21 +1433,24 @@ function drawEnergyEndpoints(step, panel) {
   label("kJ/mol", x1, top + 17, C.muted, 10, "right");
   energyHitAreas.push({ left: left + 12, right: x1 + 5, top: top + 7, bottom: top + 25,
     text: "The vertical scale fits this reaction." + (series.length > 1
-      ? " The colored reference reactions determine the molecule motion." : "") });
+      ? illustration ? " The dashed traces show illustrative motion ranges." : " The colored reference reactions determine the molecule motion." : "") });
   line(x0, yMin, x0, yMax, C.dim);
   line(x0, yMax, x1, yMax, C.dim);
   label(compact ? "Start" : "Reactants", x0, yMax + 13, C.muted, 11, "left");
   label(compact ? "End" : "Products", x1, yMax + 13, C.muted, 11, "right");
   const points = [];
+  let netCurve;
   const entryWidth = (x1 - left - 18) / series.length;
   for (const [i, { name, group, equation, value, color, dash }] of series.entries()) {
     const row = top + 34 + (inlineLegend ? 0 : i * 15);
     const entryLeft = left + 18 + (inlineLegend ? i * entryWidth : 0);
     const entryRight = inlineLegend ? entryLeft + entryWidth - 6 : x1;
-    const shortName = i === 0 ? "Net" : group.label.split("→")[0].trim() || name;
+    const estimated = Boolean(group && illustration);
+    const shortName = i === 0 ? "Net" : (group.label.split("→")[0].trim() || name) + (estimated ? " (est)" : "");
     const reference = group?.referenceEquation;
     const detail = string(reference) ? "Ionic reference · " + reference : equation ?? group?.label;
-    const summary = [name, detail, signed(value, 2) + " kJ/mol"].filter(Boolean).join("\n");
+    const summary = estimated ? name + "\n" + illustrativeEnergyHelp(step, value)
+      : [name, detail, signed(value, 2) + " kJ/mol"].filter(Boolean).join("\n");
     energyHitAreas.push({ left: entryLeft - (inlineLegend ? 4 : 6), right: entryRight + (inlineLegend ? 3 : 5),
       top: row - 7, bottom: row + 7, text: summary, color });
     ctx.setLineDash(dash);
@@ -1412,8 +1459,11 @@ function drawEnergyEndpoints(step, panel) {
     const reading = signed(value, 2);
     const nameX = entryLeft + (compact || inlineLegend ? 16 : 19);
     ctx.font = "680 11px system-ui, sans-serif";
-    boundedLabel(shortName, nameX, row, Math.max(0, entryRight - nameX - ctx.measureText(reading).width - 6), color);
-    label(reading, entryRight, row, color, 11, "right", 680);
+    const available = Math.max(0, entryRight - nameX);
+    const readingRoom = ctx.measureText(reading).width + 6;
+    const showReading = !estimated || ctx.measureText(shortName).width + readingRoom < available;
+    boundedLabel(shortName, nameX, row, Math.max(0, available - (showReading ? readingRoom : 0)), color);
+    if (showReading) label(reading, entryRight, row, color, 11, "right", 680);
     const yAt = t => baseline + referenceOffset(step, value, t, energyScale);
     const start = yAt(0), end = yAt(1);
     if (i === 0 && ui.ranges.checked && Math.abs(end - start) >= 7) {
@@ -1423,10 +1473,21 @@ function drawEnergyEndpoints(step, panel) {
       drawRangeMarker(rail, start, end, C.net);
       registerRangeTooltip(rail, start, end, step.delta, C.net);
     }
-    if (step.frames) drawCurve(xAt, yAt, color, 1.9, dash);
+    if (step.frames) {
+      if (illustration && i === 0) netCurve = yAt;
+      else drawCurve(xAt, yAt, color, 1.9, dash);
+    }
+    if (estimated) energyHitAreas.push({ left: x0 - 6, right: x1 + 6, top: Math.min(start, end) - 6,
+      bottom: Math.max(start, end) + 6, text: summary, color, hit: (px, py) =>
+        Math.abs(py - yAt(Math.min(1, Math.max(0, (px - x0) / (x1 - x0))))) <= 7 });
     dot(x0, start, 3, C.paper, color);
     dot(x1, end, 3, color);
-    if (step.frames) points.push({ y: yAt(state.progress), color });
+    if (step.frames && (!illustration || i !== 0)) points.push({ y: yAt(state.progress), color });
+  }
+  if (netCurve) {
+    // The three tracks meet during the handoff. Keep the net trace readable there.
+    drawCurve(xAt, netCurve, C.net, 1.9, []);
+    points.push({ y: netCurve(state.progress), color: C.net });
   }
   for (const { y, color } of points) dot(x, y, 4.4, color, C.paper);
 }
@@ -1499,8 +1560,10 @@ function drawProtein(protein, anchor, panel, scale, showLabel) {
   const { left, top, width } = panel;
   const { x, y } = anchor;
   const spread = Math.min(width * .32, scale * 206);
+  const rightSpan = protein.rightSpan === undefined ? spread * 1.1 : Math.min(width * .32, scale * protein.rightSpan);
+  const rightShoulder = rightSpan / 1.1;
   const near = Math.max(left, x - spread);
-  const far = Math.min(left + width, x + spread * 1.1);
+  const far = Math.min(left + width, x + rightSpan);
   const anchorDepth = Math.max(0, y - top);
   const seam = top + Math.max(anchorDepth * .56, anchorDepth - 14 * scale);
   const neck = Math.min(22 * scale, spread * .36);
@@ -1513,8 +1576,8 @@ function drawProtein(protein, anchor, panel, scale, showLabel) {
     x - neck, seam - inset);
   edge.quadraticCurveTo(x - neck * .55, seam + 4 * rounding, x, seam);
   edge.bezierCurveTo(x + neck * .78, seam + 3 * rounding, x + neck * .78, top + reach * .48,
-    x + spread * .5, top + reach * .33);
-  edge.quadraticCurveTo(far - spread * .12, top + reach * .26, far, top);
+    x + rightShoulder * .5, top + reach * .33);
+  edge.quadraticCurveTo(far - rightShoulder * .12, top + reach * .26, far, top);
   paintCardstock(edge, "#bfc2ae", scale);
   line(x, seam - 1, x, y, "#8a8984", Math.max(1.4, 2.5 * scale));
   if (showLabel) label(protein.label, x + 11 * scale, y - 8 * scale, C.muted, Math.max(10, 10.5 * scale), "left", 600);
@@ -1733,7 +1796,8 @@ function setTooltipTint(tooltip, color) {
 function showAtomTooltip() {
   const hit = pointedAtom();
   const energy = !hit && pointer && energyHitAreas.findLast(area =>
-    pointer.x >= area.left && pointer.x <= area.right && pointer.y >= area.top && pointer.y <= area.bottom);
+    pointer.x >= area.left && pointer.x <= area.right && pointer.y >= area.top && pointer.y <= area.bottom
+    && (!area.hit || area.hit(pointer.x, pointer.y)));
   const tooltip = ui["atom-tooltip"];
   tooltip.hidden = !hit && !energy;
   if (tooltip.hidden) return;

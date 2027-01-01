@@ -337,6 +337,64 @@ def check_electron_flow(page):
     expect(caption).to_be_hidden()
 
 
+def check_illustrative_energy(page):
+    assert page.evaluate("""() => {
+      const original = state.data.steps[5];
+      const modes = ['chemical', 'biochemical', 'cellular', 'red-cell'];
+      return modes.every(mode => {
+        const step = stepWithEnergy(original, mode);
+        const [{value: fall}, {value: rise}] = couplingTerms(step);
+        const travel = id => moleculeOffset(step, id, 1, 1) - moleculeOffset(step, id, 0, 1);
+        return fall < 0 && rise > 0 && Math.abs(fall + rise - step.delta) < 1e-8
+          && travel('sc1') > 0 && travel('nn1') < 0
+          && transferProgress(step, .27) === .5 && transferProgress(step, .53) === .5
+          && (mode === 'biochemical' ? step.delta === original.delta : step.delta === original.conditions[mode].delta);
+      });
+    }""")
+    page.evaluate("selectStep(5); seekProgress(.40)")
+    graph = page.evaluate("""() => {
+      const curve = drawCurve;
+      const legend = boundedLabel;
+      const dashes = {}, names = [];
+      try {
+        drawCurve = (x, y, color, width, dash) => {
+          if ([C.net, C.donor, C.acceptor].includes(color)) dashes[color] = dash;
+          curve(x, y, color, width, dash);
+        };
+        boundedLabel = (name, ...args) => { names.push(name); legend(name, ...args); };
+        draw();
+        const ranges = energyHitAreas.filter(area => area.text.startsWith('Illustrative range'));
+        const rail = ranges.find(area => !area.hit);
+        const legendBox = energyHitAreas.find(area => !area.hit && area.text.startsWith('NAD⁺ → NADH\\nIllustrative range'));
+        const trace = energyHitAreas.find(area => area.hit && area.text.startsWith('NAD⁺ → NADH\\nIllustrative range'));
+        const traceX = trace.right - (trace.right - trace.left) * .14;
+        let traceY = trace.top;
+        while (traceY <= trace.bottom && !trace.hit(traceX, traceY)) traceY++;
+        return { netSolid: dashes[C.net]?.length === 0,
+          estimatedDashed: dashes[C.donor]?.length > 0 && dashes[C.acceptor]?.length > 0,
+          names, points: [[(rail.left + rail.right) / 2, (rail.top + rail.bottom) / 2],
+            [legendBox.left + 6, (legendBox.top + legendBox.bottom) / 2], [traceX, traceY + 2]] };
+      } finally { drawCurve = curve; boundedLabel = legend; }
+    }""")
+    assert graph["netSolid"] and graph["estimatedDashed"], graph
+    assert {"Net", "G3P (est)", "NAD⁺ (est)"}.issubset(graph["names"]), graph
+    canvas = page.locator("#canvas").bounding_box()
+    tip = page.locator("#atom-tooltip")
+    for x, y in graph["points"]:
+        page.mouse.move(canvas["x"] + x, canvas["y"] + y)
+        expect(tip).to_contain_text("Illustrative range")
+        expect(tip).to_contain_text("reference couple")
+    page.locator("#overview-toggle").click()
+    assert page.evaluate("""() => {
+      const station = overview.layout.stations[5];
+      const start = cascadePose(station, 0);
+      const end = cascadePose(station, 1);
+      const travel = id => end.positions.get(id).y - start.positions.get(id).y;
+      return travel('sc1') > 0 && travel('nn1') < 0
+        && Math.abs(station.netEnd - station.netStart - 2 * station.step.delta) < 1e-8;
+    }""")
+
+
 def check_narrow_layout(page):
     page.wait_for_function("overview.layout")
     page.evaluate("seekOverview(overview.timeline.reactions[5].completedAt - 1)")
@@ -424,6 +482,7 @@ def main():
         check_reaction_interface(page)
         check_molecule_tooltips(page)
         check_electron_flow(page)
+        check_illustrative_energy(page)
         mobile = browser.new_page(viewport={"width": 320, "height": 608}, is_mobile=True, has_touch=True)
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         mobile.goto(url)

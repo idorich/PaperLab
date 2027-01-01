@@ -5,7 +5,7 @@ const overview = {
 const mapUI = Object.fromEntries([
   "overview", "overview-title", "overview-toggle", "overview-play", "overview-restart",
   "overview-atp", "overview-nadh", "overview-atp-breakdown", "overview-nadh-breakdown",
-  "overview-energy", "overview-energy-values", "overview-source", "overview-options",
+  "overview-energy", "overview-energy-values", "overview-illustrative-energy", "overview-source", "overview-options",
   "overview-scroll", "overview-track", "overview-canvas", "overview-tooltip", "overview-stations", "overview-sheets",
   "overview-progress", "overview-keyframes", "overview-stage", "upcoming-reactants", "overview-follow",
   "trace-note", "clear-trace", "highlight-carriers", "highlight-families",
@@ -412,9 +412,10 @@ function syncOverview() {
     updateCarrierTally(id, data.metabolites[id].label, made, used);
   }
   const stations = overview.layout.stations;
-  const { netStart, netEnd } = stations[index];
+  const { step, netStart, netEnd } = stations[index];
   const energy = `Step ${index + 1} · ${signed(netStart)} → ${signed(netEnd)} kJ/mol glucose`;
   if (mapUI["overview-energy-values"].textContent !== energy) mapUI["overview-energy-values"].textContent = energy;
+  mapUI["overview-illustrative-energy"].hidden = !step.coupling?.illustration;
   for (const [i, marker] of [...mapUI["overview-keyframes"].children].entries()) {
     const button = stations[i].headerButton;
     stations[i].sheet.toggleAttribute("data-active", i === index);
